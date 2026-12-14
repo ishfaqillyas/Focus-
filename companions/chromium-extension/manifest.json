@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "FOCUS Distraction Shield",
+  "version": "1.0.0",
+  "description": "Blocks distracting websites strictly while a FOCUS session is active via the local FOCUS companion bridge.",
+  "permissions": ["declarativeNetRequest", "alarms"],
+  "host_permissions": ["http://127.0.0.1:47291/*"],
+  "background": {
+    "service_worker": "background.js"
+  }
+}
