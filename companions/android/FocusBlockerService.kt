@@ -1,20 +1,14 @@
-// FOCUS Android App & Website Blocker Starter (Kotlin / Android 10+)
-// Requires explicit user opt-in to AccessibilityService (for foreground app detection)
-// and optional local VpnService (for DNS-level domain blocking during active sessions).
-
+// FOCUS Android App & Website Blocker (Kotlin / AccessibilityService)
+// Syncs directly with FocusSessionStore so blocking is strictly enforced only
+// while a Focus session is actively running with Shield enabled.
 package app.focus.companion
 
 import android.accessibilityservice.AccessibilityService
-import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 
 class FocusBlockerService : AccessibilityService() {
 
-    @Volatile
-    private var shieldActive: Boolean = false
-
-    @Volatile
-    private var blockedPackages: Set<String> = setOf(
+    private val defaultBlockedPackages = setOf(
         "com.google.android.youtube",
         "com.instagram.android",
         "com.zhiliaoapp.musically",
@@ -23,23 +17,39 @@ class FocusBlockerService : AccessibilityService() {
         "com.discord"
     )
 
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        FocusSessionStore.load(this)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (!shieldActive || event == null) return
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            return
+        }
+
+        val snapshot = FocusSessionStore.activeSession.value
+            ?: FocusSessionStore.load(this)
+            ?: return
+
+        if (!snapshot.isActivelyShielding()) {
+            return
+        }
 
         val packageName = event.packageName?.toString() ?: return
-        if (blockedPackages.contains(packageName)) {
-            // Return cleanly to the Focus Shield overlay or home screen
+        if (packageName == this.packageName) return
+
+        val blockedSet = if (snapshot.blockedPackages.isNotEmpty()) {
+            snapshot.blockedPackages
+        } else {
+            defaultBlockedPackages
+        }
+
+        if (blockedSet.contains(packageName)) {
             performGlobalAction(GLOBAL_ACTION_HOME)
         }
     }
 
     override fun onInterrupt() {
-        // Released automatically when service is unbound or session finishes
-    }
-
-    fun updateShieldState(active: Boolean, packages: Set<String>) {
-        shieldActive = active
-        blockedPackages = packages
+        // Blocking is automatically gated by FocusSessionStore state.
     }
 }

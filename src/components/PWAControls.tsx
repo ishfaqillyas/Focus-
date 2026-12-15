@@ -73,7 +73,7 @@ export function PWAInstallButton() {
 
   if (isInstalled) {
     return (
-      <span className="text-xs text-emerald-600 dark:text-emerald-400">
+      <span className="text-xs font-medium text-[#0D6E8D] dark:text-[#69C8E8]">
         Installed on device
       </span>
     );
@@ -84,9 +84,9 @@ export function PWAInstallButton() {
       <button
         type="button"
         onClick={() => void install()}
-        className="depth-btn-secondary inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-900 hover:bg-slate-50 dark:border-white/10 dark:bg-white/[0.08] dark:text-white dark:hover:bg-white/[0.14] transition-colors whitespace-nowrap"
+        className="depth-btn-secondary inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#17191F]/12 bg-white px-4 py-2 text-xs font-medium text-[#17191F] hover:bg-white/90 dark:border-white/12 dark:bg-white/[0.08] dark:text-[#F5F6F8] dark:hover:bg-white/[0.14] transition-colors whitespace-nowrap"
       >
-        <Download className="h-3.5 w-3.5" />
+        <Download className="h-3.5 w-3.5 text-[#8A6400] dark:text-[#F5C542]" />
         <span>Install App</span>
       </button>
     );
@@ -98,9 +98,9 @@ export function PWAInstallButton() {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="depth-btn-secondary inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-900 hover:bg-slate-50 dark:border-white/10 dark:bg-white/[0.08] dark:text-white dark:hover:bg-white/[0.14] transition-colors whitespace-nowrap"
+          className="depth-btn-secondary inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#17191F]/12 bg-white px-4 py-2 text-xs font-medium text-[#17191F] hover:bg-white/90 dark:border-white/12 dark:bg-white/[0.08] dark:text-[#F5F6F8] dark:hover:bg-white/[0.14] transition-colors whitespace-nowrap"
         >
-          <Share className="h-3.5 w-3.5" />
+          <Share className="h-3.5 w-3.5 text-[#8A6400] dark:text-[#F5C542]" />
           <span>Add to iPhone Home Screen</span>
         </button>
 
@@ -115,7 +115,7 @@ export function PWAInstallButton() {
               <div className="flex items-start justify-between gap-3">
                 <h3
                   id="ios-install-title"
-                  className="text-base font-semibold text-slate-950 dark:text-white"
+                  className="text-base font-semibold text-[#17191F] dark:text-[#F5F6F8]"
                 >
                   Add FOCUS to Home Screen
                 </h3>
@@ -123,12 +123,12 @@ export function PWAInstallButton() {
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
                   aria-label="Close instructions"
-                  className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                  className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-[#636A7B] hover:text-[#17191F] dark:text-[#A6ADBB] dark:hover:text-[#F5F6F8]"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <ol className="mt-3 space-y-2 text-sm text-slate-600 dark:text-slate-300">
+              <ol className="mt-3 space-y-2 text-sm text-[#474D5C] dark:text-[#A6ADBB]">
                 <li>
                   1. Tap the <span className="font-semibold">Share</span> button
                   in Safari&apos;s toolbar.
@@ -145,7 +145,7 @@ export function PWAInstallButton() {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 min-h-[44px] w-full rounded-xl bg-slate-950 py-2.5 text-sm font-medium text-white dark:bg-amber-500 dark:text-slate-950"
+                className="depth-btn-primary mt-5 min-h-[44px] w-full rounded-xl py-2.5 text-sm font-semibold"
               >
                 Done
               </button>
@@ -157,7 +157,7 @@ export function PWAInstallButton() {
   }
 
   return (
-    <span className="text-xs text-slate-500 dark:text-slate-400">
+    <span className="text-xs text-[#636A7B] dark:text-[#A6ADBB]">
       Available via browser install menu
     </span>
   );
@@ -186,7 +186,7 @@ export function OfflineIndicator() {
   return (
     <div
       role="status"
-      className="flex items-center justify-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-1.5 text-xs text-amber-800 dark:text-amber-300"
+      className="flex items-center justify-center gap-2 border-b border-[#69C8E8]/25 bg-[#69C8E8]/12 px-4 py-1.5 text-xs text-[#0D6E8D] dark:text-[#69C8E8]"
     >
       <WifiOff className="h-3.5 w-3.5 shrink-0" />
       <span>Offline mode — sessions continue saving locally</span>

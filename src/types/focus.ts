@@ -4,6 +4,8 @@ export type AppView = 'focus' | 'statistics' | 'history' | 'settings';
 
 export type SessionStatus = 'completed' | 'interrupted';
 
+export type ActiveSessionStatus = 'running' | 'paused';
+
 export type SessionMode = 'focus' | 'break';
 
 export type ThemeMode = 'dark' | 'light';
@@ -36,6 +38,9 @@ export interface CompanionHealthResponse {
   version: string;
   platform: string;
   active: boolean;
+  paused?: boolean;
+  sessionId?: string | null;
+  focusName?: string;
   blockedDomainsCount: number;
   blockedAppsCount: number;
   targetEndAt: number | null;
@@ -64,12 +69,15 @@ export interface FocusSession {
 export interface ActiveSessionSnapshot {
   id: string;
   mode: SessionMode;
+  status: ActiveSessionStatus;
   focusName: string;
   plannedDurationMs: number;
   startedAt: number;
   targetEndAt: number;
   pausedAt: number | null;
   accumulatedPausedMs: number;
+  updatedAt: number;
+  schemaVersion: number;
   shieldActive: boolean;
   blockedDomains: string[];
   blockedAppNames: string[];
@@ -97,6 +105,14 @@ export interface PersistedWorkspaceData {
   settings: Settings;
   recoveredFromCorruption?: boolean;
   storageUnavailable?: boolean;
+  migratedFromVersion?: number;
+}
+
+export interface WorkspaceBackupPayload {
+  schemaVersion: number;
+  exportedAt: string;
+  sessions: FocusSession[];
+  settings: Settings;
 }
 
 export interface DailyFocusBucket {

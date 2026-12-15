@@ -28,17 +28,17 @@ export function StatisticsView({
     return (
       <section className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 py-12 sm:px-8">
         <div className="glass-surface mx-auto my-auto w-full max-w-md rounded-2xl p-7 sm:p-8 text-center">
-          <h1 className="text-xl font-semibold text-slate-950 dark:text-white">
+          <h1 className="text-xl font-semibold text-[#17191F] dark:text-[#F5F6F8]">
             No focus data yet
           </h1>
-          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-2 text-sm text-[#474D5C] dark:text-[#A6ADBB]">
             Complete your first session to see your focused minutes, daily
             consistency, and top projects.
           </p>
           <button
             type="button"
             onClick={onGoToFocus}
-            className="depth-btn-primary mt-6 inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-slate-950 px-5 py-2.5 text-sm font-medium text-white hover:bg-slate-800 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors whitespace-nowrap"
+            className="depth-btn-primary mt-6 inline-flex min-h-[46px] items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap"
           >
             <span>Start First Session</span>
             <ArrowRight className="h-4 w-4" />
@@ -108,10 +108,10 @@ export function StatisticsView({
   return (
     <section className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-8 sm:py-10">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-950 dark:text-white">
+        <h1 className="text-2xl font-semibold tracking-tight text-[#17191F] dark:text-[#F5F6F8]">
           Statistics
         </h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+        <p className="mt-1 text-sm text-[#474D5C] dark:text-[#A6ADBB]">
           Stored locally on this device.
         </p>
       </div>
@@ -125,13 +125,13 @@ export function StatisticsView({
               item.featuredMobile ? 'col-span-2 sm:col-span-1' : ''
             }`}
           >
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-[#636A7B] dark:text-[#A6ADBB]">
               {item.label}
             </p>
-            <p className="mt-1.5 font-mono-tabular text-xl sm:text-2xl font-semibold text-slate-950 dark:text-white">
+            <p className="mt-1.5 font-mono-tabular text-xl sm:text-2xl font-semibold text-[#17191F] dark:text-[#F5F6F8]">
               {item.value}
             </p>
-            <p className="mt-1 font-mono-tabular text-xs text-slate-400 dark:text-slate-500">
+            <p className="mt-1 font-mono-tabular text-xs text-[#636A7B] dark:text-[#7C8494]">
               {item.sub}
             </p>
           </div>
@@ -142,24 +142,24 @@ export function StatisticsView({
       <div className="glass-surface mt-6 sm:mt-8 rounded-2xl p-5 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-950 dark:text-white">
+            <h2 className="text-base font-semibold text-[#17191F] dark:text-[#F5F6F8]">
               Focus time
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-0.5 text-xs text-[#636A7B] dark:text-[#A6ADBB]">
               {granularity === 'day'
                 ? 'Last 7 days on mobile · 14 days on desktop'
                 : 'Last 8 weeks'}
             </p>
           </div>
 
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/80 p-1 dark:border-white/[0.08] dark:bg-white/[0.03]">
+          <div className="flex items-center gap-1 rounded-xl border border-[#17191F]/10 bg-[#EAECEF]/85 p-1 dark:border-white/[0.08] dark:bg-white/[0.04]">
             <button
               type="button"
               onClick={() => setGranularity('day')}
               className={`min-h-[36px] rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 granularity === 'day'
-                  ? 'depth-btn-secondary bg-white text-slate-950 dark:bg-white/14 dark:text-white'
-                  : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white'
+                  ? 'depth-btn-secondary bg-white text-[#17191F] dark:bg-[#F5C542]/18 dark:text-[#F5C542]'
+                  : 'text-[#474D5C] hover:text-[#17191F] dark:text-[#A6ADBB] dark:hover:text-[#F5F6F8]'
               }`}
             >
               Day
@@ -169,8 +169,8 @@ export function StatisticsView({
               onClick={() => setGranularity('week')}
               className={`min-h-[36px] rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 granularity === 'week'
-                  ? 'depth-btn-secondary bg-white text-slate-950 dark:bg-white/14 dark:text-white'
-                  : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white'
+                  ? 'depth-btn-secondary bg-white text-[#17191F] dark:bg-[#F5C542]/18 dark:text-[#F5C542]'
+                  : 'text-[#474D5C] hover:text-[#17191F] dark:text-[#A6ADBB] dark:hover:text-[#F5F6F8]'
               }`}
             >
               Week
@@ -197,7 +197,7 @@ export function StatisticsView({
                 } group h-full min-w-0 flex-1 flex-col items-center justify-end`}
                 title={`${bucket.label}: ${bucket.minutes} min (${bucket.sessionsCount} sessions)`}
               >
-                <span className="mb-1.5 font-mono-tabular text-[11px] text-slate-400 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity dark:text-slate-400">
+                <span className="mb-1.5 font-mono-tabular text-[11px] text-[#636A7B] sm:opacity-0 sm:group-hover:opacity-100 transition-opacity dark:text-[#A6ADBB]">
                   {bucket.minutes > 0 ? `${bucket.minutes}m` : ''}
                 </span>
                 <div className="flex w-full flex-1 items-end justify-center">
@@ -205,13 +205,13 @@ export function StatisticsView({
                     style={{ height: `${heightPct}%` }}
                     className={`w-full max-w-[34px] rounded-t-md transition-all duration-200 ${
                       bucket.minutes > 0
-                        ? 'bg-slate-800 group-hover:bg-amber-600 dark:bg-amber-500/85 dark:group-hover:bg-amber-400'
-                        : 'bg-slate-200/70 dark:bg-white/[0.06]'
+                        ? 'bg-[#17191F] group-hover:bg-[#0D6E8D] dark:bg-[#F5C542]/85 dark:group-hover:bg-[#69C8E8]'
+                        : 'bg-[#17191F]/10 dark:bg-white/[0.07]'
                     }`}
                   />
                 </div>
                 <span
-                  className={`mt-2.5 w-full truncate text-center text-[11px] text-slate-500 dark:text-slate-400 ${
+                  className={`mt-2.5 w-full truncate text-center text-[11px] text-[#636A7B] dark:text-[#A6ADBB] ${
                     hideAlternatingWeekLabelOnMobile ? 'invisible sm:visible' : ''
                   }`}
                 >
@@ -225,19 +225,19 @@ export function StatisticsView({
 
       {/* Top focus names */}
       <div className="glass-surface mt-6 sm:mt-8 rounded-2xl p-5 sm:p-7">
-        <h2 className="text-base font-semibold text-slate-950 dark:text-white">
+        <h2 className="text-base font-semibold text-[#17191F] dark:text-[#F5F6F8]">
           Focus breakdown
         </h2>
-        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+        <p className="mt-0.5 text-xs text-[#636A7B] dark:text-[#A6ADBB]">
           Projects and tasks with the most focused time
         </p>
 
         {stats.topProjects.length === 0 ? (
-          <p className="mt-6 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-6 text-sm text-[#636A7B] dark:text-[#A6ADBB]">
             No project totals available yet.
           </p>
         ) : (
-          <div className="mt-6 divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+          <div className="mt-6 divide-y divide-[#17191F]/10 dark:divide-white/[0.06]">
             {stats.topProjects.map((project) => {
               const widthPct = Math.max(
                 4,
@@ -246,11 +246,11 @@ export function StatisticsView({
               return (
                 <div key={project.focusName} className="py-3.5 first:pt-0 last:pb-0">
                   <div className="flex items-baseline justify-between gap-4">
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-[#17191F] dark:text-[#F5F6F8]">
                       {project.focusName}
                     </span>
-                    <div className="flex items-center gap-2 font-mono-tabular text-xs text-slate-500 dark:text-slate-400 shrink-0">
-                      <span className="font-medium text-slate-800 dark:text-slate-200">
+                    <div className="flex items-center gap-2 font-mono-tabular text-xs text-[#636A7B] dark:text-[#A6ADBB] shrink-0">
+                      <span className="font-medium text-[#17191F] dark:text-[#F5F6F8]">
                         {formatHoursAndMinutes(project.totalMinutes)}
                       </span>
                       <span aria-hidden="true">·</span>
@@ -260,10 +260,10 @@ export function StatisticsView({
                       </span>
                     </div>
                   </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/[0.06]">
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#17191F]/10 dark:bg-white/[0.07]">
                     <div
                       style={{ width: `${widthPct}%` }}
-                      className="h-full rounded-full bg-slate-800 dark:bg-amber-400/85"
+                      className="h-full rounded-full bg-[#17191F] dark:bg-[#F5C542]/85"
                     />
                   </div>
                 </div>

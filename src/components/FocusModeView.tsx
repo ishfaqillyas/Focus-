@@ -14,13 +14,16 @@ import {
   ActiveSessionSnapshot,
   AmbientSoundType,
   BlockingEnforcementLevel,
+  ThemeMode,
 } from '../types/focus';
 import { formatCountdown } from '../utils/timerEngine';
+import { FocusScene3D } from './FocusScene3D';
 
 interface FocusModeViewProps {
   snapshot: ActiveSessionSnapshot;
   remainingMs: number;
   enforcementLevel: BlockingEnforcementLevel;
+  theme: ThemeMode;
   soundEnabled: boolean;
   ambientSound: AmbientSoundType;
   onToggleSound: () => void;
@@ -41,12 +44,11 @@ const AMBIENT_CHOICES: { id: AmbientSoundType; label: string }[] = [
   { id: 'soft-drift', label: 'Soft drift' },
 ];
 
-const TICK_ANGLES = Array.from({ length: 36 }, (_, idx) => idx * 10);
-
 export function FocusModeView({
   snapshot,
   remainingMs,
   enforcementLevel,
+  theme,
   soundEnabled,
   ambientSound,
   onToggleSound,
@@ -81,12 +83,14 @@ export function FocusModeView({
   );
   const elapsedMs = Math.max(0, snapshot.plannedDurationMs - remainingMs);
   const isVeryShort = elapsedMs < 15_000;
-
-  // Chronometer geometry
-  const radius = 128;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference * (1 - progress);
-  const liquidLevelTranslatePct = Math.round((1 - progress) * 86);
+  const formattedTime = formatCountdown(remainingMs);
+  const hasHours = formattedTime.length > 5;
+  const progressPercent = Math.round(progress * 100);
+  const dialContextLabel = isBreak
+    ? 'Break Time'
+    : isPaused
+      ? 'Paused'
+      : 'Time Remaining';
 
   const shieldLabel =
     enforcementLevel === 'enforced-companion'
@@ -103,16 +107,16 @@ export function FocusModeView({
       aria-label="Focus Mode"
       className="relative flex min-h-[100dvh] flex-1 flex-col px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:px-8"
     >
-      {/* Calm GPU-composited liquid aura clipped safely to viewport */}
+      {/* Calm ambient glow clipped safely to viewport */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
       >
         <div
-          className={`liquid-orb absolute left-1/2 top-1/2 h-72 w-72 sm:h-[420px] sm:w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl ${
+          className={`liquid-orb absolute left-1/2 top-1/2 h-72 w-72 sm:h-[440px] sm:w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl ${
             isBreak
-              ? 'bg-emerald-500/12 dark:bg-emerald-500/15'
-              : 'bg-amber-500/12 dark:bg-amber-500/14'
+              ? 'bg-[#69C8E8]/14 dark:bg-[#69C8E8]/15'
+              : 'bg-[#F5C542]/12 dark:bg-[#F5C542]/12'
           }`}
         />
       </div>
@@ -122,10 +126,10 @@ export function FocusModeView({
         {showTabReturnBanner && snapshot.shieldActive && (
           <div
             role="status"
-            className="glass-surface mb-5 sm:mb-7 flex w-full max-w-md items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-xs text-slate-700 dark:text-slate-200"
+            className="glass-surface mb-5 sm:mb-7 flex w-full max-w-md items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-xs text-[#17191F] dark:text-[#F5F6F8]"
           >
             <div className="flex min-w-0 items-center gap-2.5">
-              <Shield className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <Shield className="h-4 w-4 text-[#0D6E8D] dark:text-[#69C8E8] shrink-0" />
               <span className="truncate">
                 Welcome back. Stay with{' '}
                 <span className="font-medium">{snapshot.focusName}</span>.
@@ -135,7 +139,7 @@ export function FocusModeView({
               type="button"
               onClick={onDismissTabReturnBanner}
               aria-label="Dismiss reminder"
-              className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+              className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-[#636A7B] hover:text-[#17191F] dark:text-[#A6ADBB] dark:hover:text-[#F5F6F8] shrink-0"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -144,8 +148,18 @@ export function FocusModeView({
 
         {/* Main distraction-free centerpiece */}
         <div className="flex w-full flex-col items-center text-center">
-          <div className="flex flex-wrap items-center justify-center gap-2 px-2 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            <span>{isBreak ? 'Break' : isPaused ? 'Paused' : 'Focusing'}</span>
+          <div className="flex flex-wrap items-center justify-center gap-2 px-2 text-xs text-[#636A7B] dark:text-[#A6ADBB] leading-relaxed">
+            <span
+              className={`font-medium ${
+                isBreak
+                  ? 'text-[#0D6E8D] dark:text-[#69C8E8]'
+                  : isPaused
+                    ? 'text-[#8A6400] dark:text-[#F5C542]'
+                    : 'text-[#17191F] dark:text-[#F5F6F8]'
+              }`}
+            >
+              {isBreak ? 'Break' : isPaused ? 'Paused' : 'Focusing'}
+            </span>
             {snapshot.shieldActive && (
               <>
                 <span aria-hidden="true">·</span>
@@ -154,226 +168,160 @@ export function FocusModeView({
             )}
           </div>
 
-          <h1 className="mt-2.5 w-full max-w-md break-words px-2 text-xl sm:text-2xl font-semibold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
+          <h1 className="mt-2.5 w-full max-w-md break-words px-2 text-xl sm:text-2xl font-semibold tracking-tight text-[#17191F] dark:text-[#F5F6F8] [text-wrap:balance]">
             {snapshot.focusName}
           </h1>
 
-        {/* Double-Shell Liquid Chronometer 3D Timer */}
-        <div className="liquid-bezel-shell relative mt-6 sm:mt-9 flex h-[244px] w-[244px] sm:h-[308px] sm:w-[308px] items-center justify-center rounded-full p-3.5 sm:p-4">
-          {/* Outer Shell Engraved Tick Marks + Precision Liquid Arc */}
-          <svg
-            className="pointer-events-none absolute inset-0 h-full w-full -rotate-90 p-2"
-            viewBox="0 0 300 300"
-            aria-hidden="true"
-          >
-            <defs>
-              <linearGradient
-                id="focus-liquid-stroke"
-                x1="0%"
-                y1="0%"
-                x2="100%"
-                y2="100%"
-              >
-                <stop
-                  offset="0%"
-                  stopColor={isBreak ? '#34D399' : '#FCD34D'}
-                />
-                <stop
-                  offset="55%"
-                  stopColor={isBreak ? '#10B981' : '#F59E0B'}
-                />
-                <stop
-                  offset="100%"
-                  stopColor={isBreak ? '#059669' : '#D97706'}
-                />
-              </linearGradient>
-            </defs>
-
-            {/* Subtle dial ticks around outer bezel */}
-            {TICK_ANGLES.map((deg) => (
-              <line
-                key={deg}
-                x1="150"
-                y1="7"
-                x2="150"
-                y2={deg % 30 === 0 ? '14' : '11'}
-                transform={`rotate(${deg} 150 150)`}
-                strokeWidth={deg % 30 === 0 ? '1.6' : '1'}
-                className="stroke-slate-400/35 dark:stroke-white/15"
-              />
-            ))}
-
-            {/* Recessed track */}
-            <circle
-              cx="150"
-              cy="150"
-              r={radius}
-              fill="none"
-              strokeWidth="5"
-              className="stroke-slate-300/60 dark:stroke-white/[0.08]"
+          {/* 3D Physical Chronometer Instrument */}
+          <div className="relative mt-6 sm:mt-8 flex aspect-square h-[268px] w-[268px] sm:h-[324px] sm:w-[324px] lg:h-[348px] lg:w-[348px] shrink-0 items-center justify-center">
+            <FocusScene3D
+              mode="chronometer"
+              progress={progress}
+              isRunning={!isPaused}
+              isPaused={isPaused}
+              isBreak={isBreak}
+              shieldActive={snapshot.shieldActive}
+              theme={theme}
             />
 
-            {/* Liquid refraction progress arc */}
-            <circle
-              cx="150"
-              cy="150"
-              r={radius}
-              fill="none"
-              strokeWidth="5.5"
-              strokeLinecap="round"
-              stroke="url(#focus-liquid-stroke)"
-              strokeDasharray={circumference}
-              strokeDashoffset={strokeDashoffset}
-              className="transition-[stroke-dashoffset] duration-300 ease-out"
-            />
-          </svg>
-
-          {/* Inner Shell: Liquid Glass Chamber with rising meniscus wave */}
-          <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-full border border-white/50 bg-gradient-to-b from-white/85 via-slate-50/80 to-slate-200/85 shadow-inner dark:border-white/12 dark:from-[#161C29]/90 dark:via-[#0E121B]/95 dark:to-[#080A0F]/95">
-            {/* Top specular glass dome reflection */}
-            <div className="pointer-events-none absolute inset-x-6 top-2 h-10 rounded-full bg-gradient-to-b from-white/75 to-transparent dark:from-white/18" />
-
-            {/* Rising fluid meniscus */}
-            <div
-              className="pointer-events-none absolute inset-0 overflow-hidden transition-transform duration-500 ease-out"
-              style={{
-                transform: `translate3d(0, ${liquidLevelTranslatePct}%, 0)`,
-              }}
-            >
-              <svg
-                viewBox="0 0 240 48"
-                preserveAspectRatio="none"
-                className="liquid-wave-drift h-8 w-[200%]"
-              >
-                <path
-                  d="M0 20 Q 30 8, 60 20 T 120 20 T 180 20 T 240 20 L 240 48 L 0 48 Z"
-                  className={
-                    isBreak
-                      ? 'fill-emerald-500/20 dark:fill-emerald-400/20'
-                      : 'fill-amber-500/20 dark:fill-amber-400/22'
-                  }
-                />
-              </svg>
-              <div
-                className={`h-full w-full ${
+            {/* High-Contrast Tabular Countdown HUD constrained cleanly inside the central aperture */}
+            <div className="pointer-events-none relative z-10 flex w-[53%] flex-col items-center justify-center text-center">
+              <span
+                className={`text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.2em] ${
                   isBreak
-                    ? 'bg-emerald-500/12 dark:bg-emerald-400/14'
-                    : 'bg-amber-500/12 dark:bg-amber-400/14'
+                    ? 'text-[#69C8E8]'
+                    : isPaused
+                      ? 'text-[#F5C542]'
+                      : 'text-[#A6ADBB]'
                 }`}
-              />
+              >
+                {dialContextLabel}
+              </span>
+
+              <time
+                aria-live="off"
+                className={`mt-1.5 font-mono-tabular font-semibold leading-none tracking-tight text-[#F5F6F8] ${
+                  hasHours
+                    ? 'text-[28px] sm:text-[36px] lg:text-[40px]'
+                    : 'text-[36px] sm:text-[46px] lg:text-[50px]'
+                }`}
+              >
+                {formattedTime}
+              </time>
+
+              <div className="mt-2 flex items-center justify-center gap-1.5">
+                <span
+                  className={`font-mono-tabular text-xs sm:text-sm font-semibold ${
+                    isBreak ? 'text-[#69C8E8]' : 'text-[#F5C542]'
+                  }`}
+                >
+                  {progressPercent}%
+                </span>
+                <span className="text-[11px] font-medium text-[#A6ADBB]">
+                  complete
+                </span>
+              </div>
             </div>
-
-            {/* High-contrast Tabular Countdown */}
-            <time
-              aria-live="off"
-              className="relative z-10 font-mono-tabular text-4xl sm:text-6xl font-medium tracking-tight text-slate-950 dark:text-white"
-            >
-              {formatCountdown(remainingMs)}
-            </time>
-            <span className="relative z-10 mt-2 font-mono-tabular text-xs text-slate-500 dark:text-slate-400">
-              {Math.round(progress * 100)}% complete
-            </span>
           </div>
-        </div>
 
-        {/* Minimal Tactile 3D Controls */}
-        <div className="mt-8 sm:mt-10 flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={onTogglePause}
-            className="depth-btn-primary inline-flex min-h-[48px] min-w-[138px] items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-white active:scale-[0.985] dark:text-slate-950 transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
-          >
-            {isPaused ? (
-              <>
-                <Play className="h-4 w-4 fill-current" />
-                <span>Resume</span>
-              </>
-            ) : (
-              <>
-                <Pause className="h-4 w-4" />
-                <span>Pause</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSetShowExitConfirm(true)}
-            className="depth-btn-secondary inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border border-slate-200 bg-white/85 px-5 py-3 text-sm font-medium text-slate-700 hover:text-slate-950 hover:bg-white active:scale-[0.985] dark:border-white/12 dark:bg-white/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.12] dark:hover:text-white transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
-          >
-            <Square className="h-3.5 w-3.5" />
-            <span>Stop</span>
-          </button>
-
-          {/* Subtle ambient audio control */}
-          <div className="relative">
+          {/* Minimal Tactile Controls */}
+          <div className="mt-7 sm:mt-9 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
-              onClick={() => setSoundMenuOpen((prev) => !prev)}
-              aria-label="Ambient sound controls"
-              aria-expanded={soundMenuOpen}
-              className="depth-btn-secondary inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border border-slate-200 bg-white/85 p-3 text-slate-600 hover:text-slate-950 dark:border-white/12 dark:bg-white/[0.07] dark:text-slate-300 dark:hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
+              onClick={onTogglePause}
+              className="depth-btn-primary inline-flex min-h-[48px] min-w-[138px] items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold active:scale-[0.985] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C542]/80"
             >
-              {soundEnabled && ambientSound !== 'none' ? (
-                <Volume2 className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              {isPaused ? (
+                <>
+                  <Play className="h-4 w-4 fill-current" />
+                  <span>Resume</span>
+                </>
               ) : (
-                <VolumeX className="h-4 w-4" />
+                <>
+                  <Pause className="h-4 w-4" />
+                  <span>Pause</span>
+                </>
               )}
             </button>
 
-            {soundMenuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-30"
-                  aria-hidden="true"
-                  onClick={() => setSoundMenuOpen(false)}
-                />
-                <div className="glass-surface fixed inset-x-4 bottom-[max(1.5rem,env(safe-area-inset-bottom))] z-40 max-h-[70dvh] overflow-y-auto rounded-2xl p-2 text-left shadow-2xl sm:absolute sm:inset-x-auto sm:bottom-14 sm:right-0 sm:w-48 sm:rounded-2xl sm:p-1.5">
-                  <div className="flex items-center justify-between px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
-                    <span>Ambient Sound</span>
-                    <button
-                      type="button"
-                      onClick={onToggleSound}
-                      className="min-h-[32px] font-medium text-slate-800 hover:underline dark:text-slate-200"
-                    >
-                      {soundEnabled ? 'Mute' : 'Unmute'}
-                    </button>
-                  </div>
-                  <div className="mt-1 space-y-0.5">
-                    {AMBIENT_CHOICES.map((opt) => {
-                      const selected =
-                        (soundEnabled ? ambientSound : 'none') === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            onSelectAmbient(opt.id);
-                            setSoundMenuOpen(false);
-                          }}
-                          className={`flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 py-2 text-xs transition-colors ${
-                            selected
-                              ? 'bg-slate-900 text-white dark:bg-white/14 dark:text-white'
-                              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.06]'
-                          }`}
-                        >
-                          <span>{opt.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+            <button
+              type="button"
+              onClick={() => onSetShowExitConfirm(true)}
+              className="depth-btn-secondary inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border border-[#17191F]/12 bg-white/90 px-5 py-3 text-sm font-medium text-[#17191F] hover:bg-white active:scale-[0.985] dark:border-white/12 dark:bg-white/[0.08] dark:text-[#F5F6F8] dark:hover:bg-white/[0.14] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#69C8E8]/80"
+            >
+              <Square className="h-3.5 w-3.5" />
+              <span>Stop</span>
+            </button>
 
-        {/* Desktop keyboard shortcut hint */}
-        <p className="mt-7 hidden sm:block text-xs text-slate-400 dark:text-slate-500">
-          <span className="font-mono-tabular">Space</span> pause ·{' '}
-          <span className="font-mono-tabular">R</span> restart ·{' '}
-          <span className="font-mono-tabular">Esc</span> exit
-        </p>
+            {/* Subtle ambient audio control */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setSoundMenuOpen((prev) => !prev)}
+                aria-label="Ambient sound controls"
+                aria-expanded={soundMenuOpen}
+                className="depth-btn-secondary inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border border-[#17191F]/12 bg-white/90 p-3 text-[#474D5C] hover:text-[#17191F] dark:border-white/12 dark:bg-white/[0.08] dark:text-[#A6ADBB] dark:hover:text-[#F5F6F8] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#69C8E8]/80"
+              >
+                {soundEnabled && ambientSound !== 'none' ? (
+                  <Volume2 className="h-4 w-4 text-[#0D6E8D] dark:text-[#69C8E8]" />
+                ) : (
+                  <VolumeX className="h-4 w-4" />
+                )}
+              </button>
+
+              {soundMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    aria-hidden="true"
+                    onClick={() => setSoundMenuOpen(false)}
+                  />
+                  <div className="glass-surface fixed inset-x-4 bottom-[max(1.5rem,env(safe-area-inset-bottom))] z-40 max-h-[70dvh] overflow-y-auto rounded-2xl p-2 text-left shadow-2xl sm:absolute sm:inset-x-auto sm:bottom-14 sm:right-0 sm:w-48 sm:rounded-2xl sm:p-1.5">
+                    <div className="flex items-center justify-between px-3 py-2 text-xs text-[#636A7B] dark:text-[#A6ADBB]">
+                      <span>Ambient Sound</span>
+                      <button
+                        type="button"
+                        onClick={onToggleSound}
+                        className="min-h-[32px] font-medium text-[#17191F] hover:underline dark:text-[#F5F6F8]"
+                      >
+                        {soundEnabled ? 'Mute' : 'Unmute'}
+                      </button>
+                    </div>
+                    <div className="mt-1 space-y-0.5">
+                      {AMBIENT_CHOICES.map((opt) => {
+                        const selected =
+                          (soundEnabled ? ambientSound : 'none') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              onSelectAmbient(opt.id);
+                              setSoundMenuOpen(false);
+                            }}
+                            className={`flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 py-2 text-xs transition-colors ${
+                              selected
+                                ? 'bg-[#17191F] text-[#F5F6F8] dark:bg-[#F5C542]/18 dark:text-[#F5C542]'
+                                : 'text-[#474D5C] hover:bg-[#17191F]/5 dark:text-[#A6ADBB] dark:hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Desktop keyboard shortcut hint */}
+          <p className="mt-7 hidden sm:block text-xs text-[#636A7B] dark:text-[#7C8494]">
+            <span className="font-mono-tabular">Space</span> pause ·{' '}
+            <span className="font-mono-tabular">R</span> restart ·{' '}
+            <span className="font-mono-tabular">Esc</span> exit
+          </p>
         </div>
       </div>
 
@@ -388,11 +336,11 @@ export function FocusModeView({
           <div className="glass-surface max-h-[85dvh] w-full max-w-sm overflow-y-auto rounded-[26px] p-6 shadow-2xl">
             <h2
               id="exit-focus-title"
-              className="text-lg font-semibold text-slate-950 dark:text-white"
+              className="text-lg font-semibold text-[#17191F] dark:text-[#F5F6F8]"
             >
               {isBreak ? 'End break early?' : 'End this focus session?'}
             </h2>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+            <p className="mt-2 text-sm text-[#474D5C] dark:text-[#A6ADBB]">
               {isBreak
                 ? 'You can return to Ready whenever you want to start focusing.'
                 : isVeryShort
@@ -404,7 +352,7 @@ export function FocusModeView({
               <button
                 type="button"
                 onClick={() => onSetShowExitConfirm(false)}
-                className="depth-btn-primary min-h-[48px] w-full rounded-2xl px-4 py-2.5 text-sm font-semibold text-white dark:text-slate-950 transition-colors"
+                className="depth-btn-primary min-h-[48px] w-full rounded-2xl px-4 py-2.5 text-sm font-semibold transition-colors"
               >
                 Keep Focusing
               </button>
@@ -413,7 +361,7 @@ export function FocusModeView({
                 <button
                   type="button"
                   onClick={() => onStopSession(false)}
-                  className="min-h-[46px] w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/[0.06] transition-colors"
+                  className="min-h-[46px] w-full rounded-2xl border border-[#17191F]/12 px-4 py-2.5 text-sm font-medium text-[#17191F] hover:bg-black/5 dark:border-white/12 dark:text-[#F5F6F8] dark:hover:bg-white/[0.06] transition-colors"
                 >
                   End &amp; Save Session
                 </button>
@@ -423,7 +371,7 @@ export function FocusModeView({
                 <button
                   type="button"
                   onClick={() => onStopSession(true)}
-                  className="min-h-[46px] w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:border-white/10 dark:text-slate-400 dark:hover:bg-white/[0.06] transition-colors"
+                  className="min-h-[46px] w-full rounded-2xl border border-[#17191F]/12 px-4 py-2.5 text-sm font-medium text-[#474D5C] hover:bg-black/5 dark:border-white/12 dark:text-[#A6ADBB] dark:hover:bg-white/[0.06] transition-colors"
                 >
                   {isBreak ? 'End Break' : 'Discard Session'}
                 </button>
@@ -432,7 +380,7 @@ export function FocusModeView({
               <button
                 type="button"
                 onClick={onRestart}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl px-4 py-2 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl px-4 py-2 text-xs font-medium text-[#636A7B] hover:text-[#17191F] dark:text-[#A6ADBB] dark:hover:text-[#F5F6F8] transition-colors"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>Restart Timer</span>

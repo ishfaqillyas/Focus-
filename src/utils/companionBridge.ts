@@ -25,7 +25,11 @@ export function deriveBlockingEnforcementLevel(params: {
   hasBlockedApps: boolean;
 }): BlockingEnforcementLevel {
   if (!params.shieldActive) return 'inactive';
-  if (params.companionHealth?.ok && params.companionHealth.active) {
+  if (
+    params.companionHealth?.ok &&
+    params.companionHealth.active &&
+    !params.companionHealth.paused
+  ) {
     return 'enforced-companion';
   }
   if (params.hasBlockedApps) {
@@ -62,9 +66,12 @@ function normalizeHealthResponse(
   if (!data || data.ok !== true) return null;
   return {
     ok: true,
-    version: typeof data.version === 'string' ? data.version : '1.0',
+    version: typeof data.version === 'string' ? data.version : '1.2.0',
     platform: typeof data.platform === 'string' ? data.platform : 'desktop',
     active: Boolean(data.active),
+    paused: Boolean(data.paused),
+    sessionId: typeof data.sessionId === 'string' ? data.sessionId : null,
+    focusName: typeof data.focusName === 'string' ? data.focusName : undefined,
     blockedDomainsCount:
       typeof data.blockedDomainsCount === 'number'
         ? data.blockedDomainsCount
@@ -94,7 +101,6 @@ export async function probeCompanionBridge(
     const data = (await res.json()) as Partial<CompanionHealthResponse>;
     return normalizeHealthResponse(data);
   } catch {
-    // Expected when companion daemon is not running locally
     return null;
   }
 }
@@ -150,6 +156,79 @@ export async function activateCompanionShield(params: {
         err instanceof Error
           ? err.message
           : 'Desktop Companion unreachable.',
+    };
+  }
+}
+
+export async function pauseCompanionShield(
+  baseUrl: string
+): Promise<CompanionSyncResult> {
+  try {
+    const cleanBase = baseUrl.replace(/\/+$/, '');
+    const res = await fetchWithTimeout(`${cleanBase}/shield/pause`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const body = (await res
+      .json()
+      .catch(() => null)) as (Partial<CompanionHealthResponse> & {
+      error?: string;
+    }) | null;
+
+    if (!res.ok) {
+      return {
+        health: null,
+        error:
+          body?.error ||
+          `Desktop Companion returned HTTP ${res.status} on pause.`,
+      };
+    }
+    return { health: normalizeHealthResponse(body) };
+  } catch (err) {
+    return {
+      health: null,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Desktop Companion unreachable during pause.',
+    };
+  }
+}
+
+export async function resumeCompanionShield(
+  baseUrl: string,
+  targetEndAt: number
+): Promise<CompanionSyncResult> {
+  try {
+    const cleanBase = baseUrl.replace(/\/+$/, '');
+    const res = await fetchWithTimeout(`${cleanBase}/shield/resume`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetEndAt }),
+    });
+    const body = (await res
+      .json()
+      .catch(() => null)) as (Partial<CompanionHealthResponse> & {
+      error?: string;
+    }) | null;
+
+    if (!res.ok) {
+      return {
+        health: null,
+        error:
+          body?.error ||
+          `Desktop Companion returned HTTP ${res.status} on resume.`,
+      };
+    }
+    return { health: normalizeHealthResponse(body) };
+  } catch (err) {
+    return {
+      health: null,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Desktop Companion unreachable during resume.',
     };
   }
 }

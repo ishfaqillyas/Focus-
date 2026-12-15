@@ -1,5 +1,7 @@
 import { ActiveSessionSnapshot, FocusSession, SessionMode } from '../types/focus';
 
+export const ACTIVE_SESSION_SCHEMA_VERSION = 3;
+
 export function generateSessionId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -25,6 +27,7 @@ export function createActiveSnapshot(params: {
   return {
     id: generateSessionId(),
     mode: params.mode,
+    status: 'running',
     focusName:
       params.mode === 'break'
         ? 'Rest & Reset'
@@ -34,6 +37,8 @@ export function createActiveSnapshot(params: {
     targetEndAt: now + plannedDurationMs,
     pausedAt: null,
     accumulatedPausedMs: 0,
+    updatedAt: now,
+    schemaVersion: ACTIVE_SESSION_SCHEMA_VERSION,
     shieldActive: isShielded,
     blockedDomains: isShielded ? [...(params.blockedDomains ?? [])] : [],
     blockedAppNames: isShielded ? [...(params.blockedAppNames ?? [])] : [],
@@ -80,7 +85,9 @@ export function pauseSnapshot(
   const safeNow = Math.max(effectiveClock, snapshot.startedAt);
   return {
     ...snapshot,
+    status: 'paused',
     pausedAt: safeNow,
+    updatedAt: safeNow,
   };
 }
 
@@ -92,9 +99,11 @@ export function resumeSnapshot(
   const pauseDelta = Math.max(0, now - snapshot.pausedAt);
   return {
     ...snapshot,
+    status: 'running',
     pausedAt: null,
     accumulatedPausedMs: snapshot.accumulatedPausedMs + pauseDelta,
     targetEndAt: snapshot.targetEndAt + pauseDelta,
+    updatedAt: now,
   };
 }
 
@@ -105,10 +114,12 @@ export function restartSnapshot(
   return {
     ...snapshot,
     id: generateSessionId(),
+    status: 'running',
     startedAt: now,
     targetEndAt: now + snapshot.plannedDurationMs,
     pausedAt: null,
     accumulatedPausedMs: 0,
+    updatedAt: now,
     tabSwitchesDuringFocus: 0,
   };
 }

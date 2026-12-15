@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Play, Shield, ShieldOff, Volume2, VolumeX } from 'lucide-react';
 import { motion } from 'motion/react';
-import { AmbientSoundType, PlatformKind } from '../types/focus';
+import { AmbientSoundType, PlatformKind, ThemeMode } from '../types/focus';
 import { LiquidOrbHub } from './LiquidOrbHub';
 
 interface ReadyViewProps {
@@ -15,6 +15,7 @@ interface ReadyViewProps {
   blockedAppsCount: number;
   companionConnected: boolean;
   platformKind: PlatformKind;
+  theme: ThemeMode;
   soundEnabled: boolean;
   ambientSound: AmbientSoundType;
   onAmbientChange: (sound: AmbientSoundType) => void;
@@ -43,6 +44,7 @@ export function ReadyView({
   blockedAppsCount,
   companionConnected,
   platformKind,
+  theme,
   soundEnabled,
   ambientSound,
   onAmbientChange,
@@ -124,207 +126,213 @@ export function ReadyView({
         : `Browser guard (${blockedDomainsCount} sites · native app for apps)`;
 
   return (
-    <section className="relative flex flex-1 flex-col px-4 py-4 sm:px-8 sm:py-10">
+    <section className="relative flex flex-1 flex-col px-4 py-4 sm:px-8 sm:py-8">
       <motion.form
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
         onSubmit={handleFormSubmit}
-        className="glass-surface mx-auto my-auto w-full max-w-xl rounded-[28px] p-5 sm:p-9"
+        className="glass-surface mx-auto my-auto w-full max-w-xl lg:max-w-4xl rounded-[28px] p-5 sm:p-8 lg:p-10"
       >
-        {/* Living Liquid Orb Hub */}
-        <div className="mb-5 sm:mb-6 flex flex-col items-center text-center">
-          <LiquidOrbHub
-            durationMinutes={durationMinutes}
-            shieldEnabled={shieldEnabled}
-            blockedTargetsCount={totalShieldTargets}
-            companionConnected={companionConnected}
-          />
+        <div className="grid grid-cols-1 items-center gap-7 lg:grid-cols-[300px_1fr] lg:gap-10">
+          {/* Left Studio Stage on Desktop / Top Centerpiece on Mobile */}
+          <div className="flex flex-col items-center text-center">
+            <LiquidOrbHub
+              durationMinutes={durationMinutes}
+              shieldEnabled={shieldEnabled}
+              blockedTargetsCount={totalShieldTargets}
+              companionConnected={companionConnected}
+              theme={theme}
+            />
 
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span className="font-medium text-slate-700 dark:text-slate-300">
-              Ready to focus
-            </span>
-            {todayFocusedMinutes > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono-tabular">
-                  {todayFocusedMinutes} min focused today
-                </span>
-              </>
-            )}
-          </div>
-
-          <h1 className="mt-1.5 text-2xl sm:text-3xl font-semibold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
-            One task. Zero noise.
-          </h1>
-        </div>
-
-        {/* Single primary input */}
-        <div>
-          <label
-            htmlFor="focus-task-input"
-            className="block text-sm font-medium text-slate-700 dark:text-slate-300"
-          >
-            What are you working on?
-          </label>
-          <input
-            id="focus-task-input"
-            type="text"
-            value={focusName}
-            onChange={(e) => onFocusNameChange(e.target.value)}
-            placeholder="e.g., Write architecture spec"
-            maxLength={120}
-            enterKeyHint="go"
-            className="mt-2 w-full rounded-2xl border border-slate-200/90 bg-white/85 px-4 py-3.5 text-base text-slate-950 placeholder:text-slate-400 shadow-inner focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-white/12 dark:bg-white/[0.04] dark:text-white dark:placeholder:text-slate-500 dark:focus:border-amber-400/70 dark:focus:ring-amber-400/20 transition-colors"
-          />
-
-          {recentFocusNames.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-              <span>Recent:</span>
-              {recentFocusNames.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  onClick={() => onFocusNameChange(name)}
-                  className="min-h-[32px] max-w-[180px] truncate text-slate-600 hover:text-slate-950 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-500 dark:text-slate-400 dark:hover:text-slate-100 dark:decoration-slate-700 transition-colors"
-                >
-                  {name}
-                </button>
-              ))}
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs text-[#636A7B] dark:text-[#A6ADBB]">
+              <span className="font-medium text-[#17191F] dark:text-[#F5F6F8]">
+                Ready to focus
+              </span>
+              {todayFocusedMinutes > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-tabular text-[#0D6E8D] dark:text-[#69C8E8]">
+                    {todayFocusedMinutes} min focused today
+                  </span>
+                </>
+              )}
             </div>
-          )}
-        </div>
 
-        {/* Duration selector: 2x2 on iPhone, 4-across on tablet/desktop */}
-        <div className="mt-6">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              Duration
-            </span>
-            <span className="font-mono-tabular text-xs text-slate-500 dark:text-slate-400">
-              {durationMinutes} min
-            </span>
+            <h1 className="mt-1.5 text-2xl sm:text-[28px] font-semibold tracking-tight text-[#17191F] dark:text-[#F5F6F8] [text-wrap:balance]">
+              One task. Zero noise.
+            </h1>
           </div>
 
-          <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-2xl border border-slate-200/80 bg-slate-100/75 p-1.5 dark:border-white/[0.08] dark:bg-white/[0.03]">
-            {PRESET_DURATIONS.map((mins) => {
-              const active = !customOpen && durationMinutes === mins;
-              return (
-                <button
-                  key={mins}
-                  type="button"
-                  onClick={() => handleSelectPreset(mins)}
-                  className={`min-h-[44px] rounded-xl px-3 py-2 text-sm font-medium font-mono-tabular transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
-                    active
-                      ? 'depth-btn-secondary bg-white text-slate-950 dark:bg-white/14 dark:text-white'
-                      : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-slate-100'
-                  }`}
-                >
-                  {mins} min
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={handleOpenCustom}
-              className={`min-h-[44px] rounded-xl px-3 py-2 text-sm font-medium transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
-                customOpen
-                  ? 'depth-btn-secondary bg-white text-slate-950 dark:bg-white/14 dark:text-white'
-                  : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-slate-100'
-              }`}
-            >
-              Custom
-            </button>
-          </div>
-
-          {customOpen && (
-            <div className="mt-3 flex items-center gap-3">
+          {/* Right Session Controls */}
+          <div className="min-w-0">
+            {/* Single primary input */}
+            <div>
               <label
-                htmlFor="custom-duration-input"
-                className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap"
+                htmlFor="focus-task-input"
+                className="block text-sm font-medium text-[#474D5C] dark:text-[#A6ADBB]"
               >
-                Minutes (1–240)
+                What are you working on?
               </label>
               <input
-                id="custom-duration-input"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={240}
-                value={customDraft}
-                onChange={(e) => handleCustomInputChange(e.target.value)}
-                onBlur={handleCustomBlur}
-                className="min-h-[44px] w-28 rounded-xl border border-slate-200 bg-white px-3 py-2 text-base sm:text-sm font-mono-tabular text-slate-950 focus:border-amber-600 focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-white"
+                id="focus-task-input"
+                type="text"
+                value={focusName}
+                onChange={(e) => onFocusNameChange(e.target.value)}
+                placeholder="e.g., Write architecture spec"
+                maxLength={120}
+                enterKeyHint="go"
+                className="mt-2 w-full rounded-2xl border border-[#17191F]/12 bg-white/90 px-4 py-3.5 text-base text-[#17191F] placeholder:text-[#7C8494] shadow-inner focus:border-[#0D6E8D] focus:outline-none focus:ring-2 focus:ring-[#69C8E8]/30 dark:border-white/12 dark:bg-[#17191F]/70 dark:text-[#F5F6F8] dark:placeholder:text-[#7C8494] dark:focus:border-[#F5C542]/80 dark:focus:ring-[#F5C542]/25 transition-colors"
               />
+
+              {recentFocusNames.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#636A7B] dark:text-[#A6ADBB]">
+                  <span>Recent:</span>
+                  {recentFocusNames.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => onFocusNameChange(name)}
+                      className="min-h-[32px] max-w-[180px] truncate text-[#474D5C] hover:text-[#17191F] underline decoration-[#17191F]/20 underline-offset-4 hover:decoration-[#F5C542] dark:text-[#A6ADBB] dark:hover:text-[#F5F6F8] dark:decoration-white/20 transition-colors"
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
-        {/* Honest Distraction Shield & Sound controls */}
-        <div className="mt-6 flex flex-col gap-3 border-t border-slate-200/80 pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-white/[0.08]">
-          <button
-            type="button"
-            onClick={() => onToggleShield(!shieldEnabled)}
-            className="inline-flex min-h-[44px] min-w-0 items-start sm:items-center gap-2.5 text-left text-sm text-slate-700 hover:text-slate-950 dark:text-slate-200 dark:hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 rounded-xl py-1"
-          >
-            {shieldEnabled ? (
-              <Shield
-                className={`mt-0.5 sm:mt-0 h-4 w-4 shrink-0 ${
-                  companionConnected
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
-                }`}
-              />
-            ) : (
-              <ShieldOff className="mt-0.5 sm:mt-0 h-4 w-4 text-slate-400 dark:text-slate-500 shrink-0" />
-            )}
-            <span className="text-xs sm:text-sm leading-snug break-words">
-              Shield{' '}
-              <span className="text-slate-500 dark:text-slate-400">
-                · {shieldHint}
-              </span>
-            </span>
-          </button>
+            {/* Duration selector: 2x2 on iPhone, 4-across on tablet/desktop */}
+            <div className="mt-6">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-[#474D5C] dark:text-[#A6ADBB]">
+                  Duration
+                </span>
+                <span className="font-mono-tabular text-xs font-medium text-[#8A6400] dark:text-[#F5C542]">
+                  {durationMinutes} min
+                </span>
+              </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {soundEnabled && ambientSound !== 'none' ? (
-              <Volume2 className="h-4 w-4 text-slate-500 dark:text-slate-400 shrink-0" />
-            ) : (
-              <VolumeX className="h-4 w-4 text-slate-400 dark:text-slate-500 shrink-0" />
-            )}
-            <label htmlFor="ready-ambient-select" className="sr-only">
-              Ambient sound
-            </label>
-            <select
-              id="ready-ambient-select"
-              value={soundEnabled ? ambientSound : 'none'}
-              onChange={(e) => onAmbientChange(e.target.value as AmbientSoundType)}
-              className="min-h-[44px] w-full sm:w-auto rounded-xl border border-slate-200/80 bg-white/70 px-3 py-2 text-sm sm:text-xs font-medium text-slate-700 focus:border-amber-600 focus:outline-none dark:border-white/10 dark:bg-[#12161F] dark:text-slate-200"
-            >
-              {AMBIENT_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-2xl border border-[#17191F]/10 bg-[#EAECEF]/80 p-1.5 dark:border-white/[0.08] dark:bg-white/[0.04]">
+                {PRESET_DURATIONS.map((mins) => {
+                  const active = !customOpen && durationMinutes === mins;
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => handleSelectPreset(mins)}
+                      className={`min-h-[44px] rounded-xl px-3 py-2 text-sm font-medium font-mono-tabular transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C542]/70 ${
+                        active
+                          ? 'depth-btn-secondary bg-white text-[#17191F] dark:bg-[#F5C542]/18 dark:text-[#F5C542] dark:ring-1 dark:ring-[#F5C542]/35'
+                          : 'text-[#474D5C] hover:text-[#17191F] dark:text-[#A6ADBB] dark:hover:text-[#F5F6F8]'
+                      }`}
+                    >
+                      {mins} min
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={handleOpenCustom}
+                  className={`min-h-[44px] rounded-xl px-3 py-2 text-sm font-medium transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C542]/70 ${
+                    customOpen
+                      ? 'depth-btn-secondary bg-white text-[#17191F] dark:bg-[#F5C542]/18 dark:text-[#F5C542] dark:ring-1 dark:ring-[#F5C542]/35'
+                      : 'text-[#474D5C] hover:text-[#17191F] dark:text-[#A6ADBB] dark:hover:text-[#F5F6F8]'
+                  }`}
+                >
+                  Custom
+                </button>
+              </div>
+
+              {customOpen && (
+                <div className="mt-3 flex items-center gap-3">
+                  <label
+                    htmlFor="custom-duration-input"
+                    className="text-xs text-[#636A7B] dark:text-[#A6ADBB] whitespace-nowrap"
+                  >
+                    Minutes (1–240)
+                  </label>
+                  <input
+                    id="custom-duration-input"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={240}
+                    value={customDraft}
+                    onChange={(e) => handleCustomInputChange(e.target.value)}
+                    onBlur={handleCustomBlur}
+                    className="min-h-[44px] w-28 rounded-xl border border-[#17191F]/12 bg-white px-3 py-2 text-base sm:text-sm font-mono-tabular text-[#17191F] focus:border-[#0D6E8D] focus:outline-none dark:border-white/12 dark:bg-[#17191F]/70 dark:text-[#F5F6F8] dark:focus:border-[#F5C542]"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Honest Distraction Shield & Sound controls */}
+            <div className="mt-6 flex flex-col gap-3 border-t border-[#17191F]/10 pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => onToggleShield(!shieldEnabled)}
+                className="inline-flex min-h-[44px] min-w-0 items-start sm:items-center gap-2.5 text-left text-sm text-[#17191F] hover:opacity-90 dark:text-[#F5F6F8] transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#69C8E8]/70 rounded-xl py-1"
+              >
+                {shieldEnabled ? (
+                  <Shield
+                    className={`mt-0.5 sm:mt-0 h-4 w-4 shrink-0 ${
+                      companionConnected
+                        ? 'text-[#0D6E8D] dark:text-[#69C8E8]'
+                        : 'text-[#8A6400] dark:text-[#F5C542]'
+                    }`}
+                  />
+                ) : (
+                  <ShieldOff className="mt-0.5 sm:mt-0 h-4 w-4 text-[#636A7B] dark:text-[#7C8494] shrink-0" />
+                )}
+                <span className="text-xs sm:text-sm leading-snug break-words">
+                  Shield{' '}
+                  <span className="text-[#636A7B] dark:text-[#A6ADBB]">
+                    · {shieldHint}
+                  </span>
+                </span>
+              </button>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {soundEnabled && ambientSound !== 'none' ? (
+                  <Volume2 className="h-4 w-4 text-[#0D6E8D] dark:text-[#69C8E8] shrink-0" />
+                ) : (
+                  <VolumeX className="h-4 w-4 text-[#636A7B] dark:text-[#7C8494] shrink-0" />
+                )}
+                <label htmlFor="ready-ambient-select" className="sr-only">
+                  Ambient sound
+                </label>
+                <select
+                  id="ready-ambient-select"
+                  value={soundEnabled ? ambientSound : 'none'}
+                  onChange={(e) => onAmbientChange(e.target.value as AmbientSoundType)}
+                  className="min-h-[44px] w-full sm:w-auto rounded-xl border border-[#17191F]/12 bg-white/85 px-3 py-2 text-sm sm:text-xs font-medium text-[#17191F] focus:border-[#0D6E8D] focus:outline-none dark:border-white/12 dark:bg-[#1E2129] dark:text-[#F5F6F8] dark:focus:border-[#F5C542]"
+                >
+                  {AMBIENT_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Dominant Primary CTA */}
+            <div className="mt-6">
+              <button
+                type="submit"
+                className="depth-btn-primary flex w-full min-h-[54px] items-center justify-center gap-2.5 rounded-2xl px-6 py-3.5 text-sm font-semibold tracking-wide active:scale-[0.985] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C542] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#17191F] whitespace-nowrap"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                <span>START FOCUS</span>
+              </button>
+
+              <p className="mt-3 hidden sm:block text-center text-xs text-[#636A7B] dark:text-[#7C8494]">
+                Press <span className="font-mono-tabular">Space</span> to start when
+                ready
+              </p>
+            </div>
           </div>
-        </div>
-
-        {/* Dominant 3D Capsule CTA */}
-        <div className="mt-6">
-          <button
-            type="submit"
-            className="depth-btn-primary flex w-full min-h-[54px] items-center justify-center gap-2.5 rounded-2xl px-6 py-3.5 text-sm font-semibold tracking-wide text-white active:scale-[0.985] dark:text-slate-950 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#090B10] whitespace-nowrap"
-          >
-            <Play className="h-4 w-4 fill-current" />
-            <span>START FOCUS</span>
-          </button>
-
-          <p className="mt-3 hidden sm:block text-center text-xs text-slate-400 dark:text-slate-500">
-            Press <span className="font-mono-tabular">Space</span> to start when
-            ready
-          </p>
         </div>
       </motion.form>
     </section>

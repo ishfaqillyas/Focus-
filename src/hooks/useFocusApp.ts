@@ -4,6 +4,8 @@ import {
   STORAGE_KEYS,
   StorageAdapter,
   defaultStorageAdapter,
+  exportWorkspaceBackup,
+  parseWorkspaceBackup,
   sanitizeActiveSnapshot,
   sanitizeSession,
   sanitizeSettings,
@@ -26,7 +28,9 @@ import {
   deactivateCompanionShield,
   deriveBlockingEnforcementLevel,
   detectPlatformKind,
+  pauseCompanionShield,
   probeCompanionBridge,
+  resumeCompanionShield,
 } from '../utils/companionBridge';
 import { soundEngine } from '../utils/soundEngine';
 import { deriveStatistics, getRecentFocusNames } from '../utils/stats';
@@ -47,6 +51,13 @@ export interface ToastNotice {
   onAction?: () => void;
   tone?: 'neutral' | 'warning' | 'error';
 }
+
+type SyncChannelMessage =
+  | { type: 'active-updated'; snapshot: ActiveSessionSnapshot | null }
+  | { type: 'sessions-updated'; sessions: FocusSession[] }
+  | { type: 'settings-updated'; settings: Settings };
+
+const SYNC_CHANNEL_NAME = 'focus-session-sync';
 
 export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
   const [isLoading, setIsLoading] = useState(true);
@@ -98,6 +109,16 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
   const startingRef = useRef<boolean>(false);
   const monotonicNowRef = useRef<number>(0);
   const companionWasConnectedRef = useRef<boolean>(false);
+  const syncChannelRef = useRef<BroadcastChannel | null>(null);
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+
+  const broadcastSync = useCallback((msg: SyncChannelMessage) => {
+    try {
+      syncChannelRef.current?.postMessage(msg);
+    } catch {
+      // BroadcastChannel closed or unsupported
+    }
+  }, []);
 
   const showToast = useCallback(
     (notice: Omit<ToastNotice, 'id'>, durationMs = 4500) => {
@@ -142,7 +163,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
     }
   }, [platformKind]);
 
-  // Sync theme class & theme-color meta tag
+  // Sync theme class & theme-color meta tag using Deep Graphite / Light Porcelain
   useEffect(() => {
     const root = document.documentElement;
     const isDark = settings.theme === 'dark';
@@ -153,7 +174,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
     }
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', isDark ? '#090B10' : '#F8FAFC');
+      metaTheme.setAttribute('content', isDark ? '#17191F' : '#F4F5F7');
     }
   }, [settings.theme]);
 
@@ -212,6 +233,45 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
     [platformKind, showToast]
   );
 
+  const syncPauseCompanion = useCallback(async () => {
+    const currentSettings = settingsRef.current;
+    if (!currentSettings.companionBridgeEnabled || platformKind !== 'desktop') {
+      return;
+    }
+    const { health } = await pauseCompanionShield(currentSettings.companionBridgeUrl);
+    if (health?.ok) {
+      setCompanionHealth(health);
+    } else {
+      setCompanionHealth((prev) =>
+        prev ? { ...prev, paused: true } : null
+      );
+    }
+  }, [platformKind]);
+
+  const syncResumeCompanion = useCallback(
+    async (snapshot: ActiveSessionSnapshot) => {
+      const currentSettings = settingsRef.current;
+      if (
+        !snapshot.shieldActive ||
+        !currentSettings.companionBridgeEnabled ||
+        platformKind !== 'desktop'
+      ) {
+        return;
+      }
+      const { health } = await resumeCompanionShield(
+        currentSettings.companionBridgeUrl,
+        snapshot.targetEndAt
+      );
+      if (health?.ok) {
+        setCompanionHealth(health);
+      } else {
+        // Fallback to full activate if companion restarted while paused
+        await syncActivateCompanion(snapshot);
+      }
+    },
+    [platformKind, syncActivateCompanion]
+  );
+
   // Helper to deactivate companion shield cleanly when session ends
   const syncDeactivateCompanion = useCallback(async () => {
     const currentSettings = settingsRef.current;
@@ -237,6 +297,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
         ? {
             ...prev,
             active: false,
+            paused: false,
             targetEndAt: null,
             hostsApplied: false,
             hostsError: result.error ?? null,
@@ -264,6 +325,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
 
       try {
         await adapter.saveActiveSession(null);
+        broadcastSync({ type: 'active-updated', snapshot: null });
       } catch (err) {
         setStorageError(
           err instanceof Error ? err.message : 'Could not update local storage.'
@@ -300,6 +362,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
       setSessions(nextSessions);
       try {
         await adapter.saveSessions(nextSessions);
+        broadcastSync({ type: 'sessions-updated', sessions: nextSessions });
       } catch (err) {
         setStorageError(
           err instanceof Error
@@ -313,7 +376,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
       setActiveView('focus');
       completingIdRef.current = null;
     },
-    [adapter, showToast, syncDeactivateCompanion]
+    [adapter, broadcastSync, showToast, syncDeactivateCompanion]
   );
 
   // Initial hydration & browser/PWA close/refresh recovery
@@ -395,8 +458,50 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
     syncActivateCompanion,
   ]);
 
-  // Cross-tab localStorage synchronization
+  // Cross-tab synchronization via BroadcastChannel + storage event
   useEffect(() => {
+    const applyIncomingSnapshot = (snap: ActiveSessionSnapshot | null) => {
+      if (!snap) {
+        if (activeSnapshotRef.current) {
+          soundEngine.stopAmbient();
+          activeSnapshotRef.current = null;
+          setActiveSnapshot(null);
+          setRemainingMs(0);
+          setPhase('READY');
+        }
+        return;
+      }
+      const now = Date.now();
+      monotonicNowRef.current = Math.max(monotonicNowRef.current, now);
+      activeSnapshotRef.current = snap;
+      setActiveSnapshot(snap);
+      setRemainingMs(computeRemainingMs(snap, now, monotonicNowRef.current));
+      setPhase('FOCUSING');
+    };
+
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      syncChannelRef.current = channel;
+      channel.onmessage = (event: MessageEvent<SyncChannelMessage>) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'active-updated') {
+          const sanitized = msg.snapshot ? sanitizeActiveSnapshot(msg.snapshot) : null;
+          applyIncomingSnapshot(sanitized);
+        } else if (msg.type === 'sessions-updated' && Array.isArray(msg.sessions)) {
+          const valid = msg.sessions
+            .map(sanitizeSession)
+            .filter((s): s is FocusSession => s !== null);
+          sessionsRef.current = valid;
+          setSessions(valid);
+        } else if (msg.type === 'settings-updated' && msg.settings) {
+          const next = sanitizeSettings(msg.settings);
+          settingsRef.current = next;
+          setSettings(next);
+        }
+      };
+    }
+
     const handleStorage = (event: StorageEvent) => {
       if (!event.key) return;
       if (event.key === STORAGE_KEYS.SESSIONS && event.newValue) {
@@ -422,22 +527,11 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
         }
       } else if (event.key === STORAGE_KEYS.ACTIVE) {
         if (!event.newValue) {
-          if (activeSnapshotRef.current) {
-            soundEngine.stopAmbient();
-            activeSnapshotRef.current = null;
-            setActiveSnapshot(null);
-            setRemainingMs(0);
-            setPhase('READY');
-          }
+          applyIncomingSnapshot(null);
         } else {
           try {
             const snap = sanitizeActiveSnapshot(JSON.parse(event.newValue));
-            if (snap) {
-              activeSnapshotRef.current = snap;
-              setActiveSnapshot(snap);
-              setRemainingMs(computeRemainingMs(snap, Date.now()));
-              setPhase('FOCUSING');
-            }
+            if (snap) applyIncomingSnapshot(snap);
           } catch {
             // Ignore malformed write
           }
@@ -446,8 +540,73 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
     };
 
     window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      syncChannelRef.current?.close();
+      syncChannelRef.current = null;
+    };
   }, []);
+
+  // Screen Wake Lock during active running Focus session (cleanly released on pause/exit/hide)
+  useEffect(() => {
+    const isRunningFocus =
+      phase === 'FOCUSING' &&
+      activeSnapshot !== null &&
+      activeSnapshot.pausedAt === null;
+
+    const releaseWakeLock = async () => {
+      if (wakeLockRef.current) {
+        try {
+          await wakeLockRef.current.release();
+        } catch {
+          // Ignore already-released lock
+        }
+        wakeLockRef.current = null;
+      }
+    };
+
+    const requestWakeLock = async () => {
+      if (
+        !isRunningFocus ||
+        typeof document === 'undefined' ||
+        document.visibilityState !== 'visible' ||
+        typeof navigator === 'undefined' ||
+        !('wakeLock' in navigator)
+      ) {
+        return;
+      }
+      try {
+        if (!wakeLockRef.current) {
+          wakeLockRef.current = await navigator.wakeLock.request('screen');
+          wakeLockRef.current.addEventListener('release', () => {
+            wakeLockRef.current = null;
+          });
+        }
+      } catch {
+        // Wake lock unsupported or denied by battery saver
+      }
+    };
+
+    if (isRunningFocus) {
+      void requestWakeLock();
+    } else {
+      void releaseWakeLock();
+    }
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && isRunningFocus) {
+        void requestWakeLock();
+      } else if (document.visibilityState === 'hidden') {
+        void releaseWakeLock();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      void releaseWakeLock();
+    };
+  }, [phase, activeSnapshot]);
 
   // Ambient sound synchronization (strictly opt-in; silent by default)
   useEffect(() => {
@@ -515,6 +674,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
       ) {
         const updated: ActiveSessionSnapshot = {
           ...snap,
+          updatedAt: Date.now(),
           tabSwitchesDuringFocus: snap.tabSwitchesDuringFocus + 1,
         };
         activeSnapshotRef.current = updated;
@@ -634,6 +794,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
 
         try {
           await adapter.saveActiveSession(snapshot);
+          broadcastSync({ type: 'active-updated', snapshot });
         } catch (err) {
           setStorageError(
             err instanceof Error
@@ -651,6 +812,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
     },
     [
       adapter,
+      broadcastSync,
       focusNameInput,
       selectedDurationMinutes,
       shieldToggleForNext,
@@ -685,6 +847,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
 
       try {
         await adapter.saveActiveSession(snapshot);
+        broadcastSync({ type: 'active-updated', snapshot });
       } catch (err) {
         setStorageError(
           err instanceof Error
@@ -695,7 +858,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
     } finally {
       startingRef.current = false;
     }
-  }, [adapter]);
+  }, [adapter, broadcastSync]);
 
   const togglePauseResume = useCallback(async () => {
     const snap = activeSnapshotRef.current;
@@ -717,12 +880,13 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
       activeSnapshotRef.current = updated;
       setActiveSnapshot(updated);
       setRemainingMs(computeRemainingMs(updated, now, monotonicNowRef.current));
+      broadcastSync({ type: 'active-updated', snapshot: updated });
 
       if (updated.shieldActive) {
         if (updated.pausedAt !== null) {
-          void syncDeactivateCompanion();
+          void syncPauseCompanion();
         } else {
-          void syncActivateCompanion(updated);
+          void syncResumeCompanion(updated);
         }
       }
     } catch (err) {
@@ -730,7 +894,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
         err instanceof Error ? err.message : 'Unable to save timer state.'
       );
     }
-  }, [adapter, syncActivateCompanion, syncDeactivateCompanion]);
+  }, [adapter, broadcastSync, syncPauseCompanion, syncResumeCompanion]);
 
   const restartActiveSession = useCallback(async () => {
     const snap = activeSnapshotRef.current;
@@ -747,6 +911,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
       setRemainingMs(restarted.plannedDurationMs);
       setShowExitConfirm(false);
       setShowTabReturnBanner(false);
+      broadcastSync({ type: 'active-updated', snapshot: restarted });
       if (restarted.shieldActive) {
         void syncActivateCompanion(restarted);
       }
@@ -756,7 +921,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
         err instanceof Error ? err.message : 'Unable to restart session.'
       );
     }
-  }, [adapter, showToast, syncActivateCompanion]);
+  }, [adapter, broadcastSync, showToast, syncActivateCompanion]);
 
   const stopActiveSession = useCallback(
     async (discardShortSession = false) => {
@@ -777,6 +942,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
         setActiveView('focus');
         try {
           await adapter.saveActiveSession(null);
+          broadcastSync({ type: 'active-updated', snapshot: null });
         } catch (err) {
           setStorageError(
             err instanceof Error ? err.message : 'Unable to clear session.'
@@ -787,7 +953,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
 
       await completeActiveSession(snap, false);
     },
-    [adapter, completeActiveSession, syncDeactivateCompanion]
+    [adapter, broadcastSync, completeActiveSession, syncDeactivateCompanion]
   );
 
   const updateSessionReflection = useCallback(
@@ -807,6 +973,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
         await adapter.saveSessions(nextSessions);
         sessionsRef.current = nextSessions;
         setSessions(nextSessions);
+        broadcastSync({ type: 'sessions-updated', sessions: nextSessions });
         setLastCompletedSession((prev) =>
           prev && prev.id === sessionId
             ? { ...prev, reflection: nextReflection }
@@ -820,7 +987,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
         );
       }
     },
-    [adapter]
+    [adapter, broadcastSync]
   );
 
   const finishCompletionScreen = useCallback(() => {
@@ -853,6 +1020,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
         await adapter.saveSessions(next);
         sessionsRef.current = next;
         setSessions(next);
+        broadcastSync({ type: 'sessions-updated', sessions: next });
 
         showToast({
           message: `Removed "${deletedRecord.focusName}" from history.`,
@@ -874,6 +1042,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
               .then(() => {
                 sessionsRef.current = restored;
                 setSessions(restored);
+                broadcastSync({ type: 'sessions-updated', sessions: restored });
                 dismissToast();
               })
               .catch((err) => {
@@ -893,7 +1062,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
         );
       }
     },
-    [adapter, dismissToast, showToast]
+    [adapter, broadcastSync, dismissToast, showToast]
   );
 
   const updateSettings = useCallback(
@@ -911,13 +1080,14 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
 
       try {
         await adapter.saveSettings(next);
+        broadcastSync({ type: 'settings-updated', settings: next });
       } catch (err) {
         setStorageError(
           err instanceof Error ? err.message : 'Unable to save settings.'
         );
       }
     },
-    [adapter, phase]
+    [adapter, broadcastSync, phase]
   );
 
   const setAmbientQuick = useCallback(
@@ -928,6 +1098,48 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
       });
     },
     [updateSettings]
+  );
+
+  const getBackupJson = useCallback(() => {
+    return exportWorkspaceBackup(sessionsRef.current, settingsRef.current);
+  }, []);
+
+  const restoreBackupJson = useCallback(
+    async (rawJson: string): Promise<{ ok: boolean; error?: string }> => {
+      const parsed = parseWorkspaceBackup(rawJson);
+      if (!parsed) {
+        return { ok: false, error: 'Invalid FOCUS backup file.' };
+      }
+      const existingIds = new Set(sessionsRef.current.map((s) => s.id));
+      const merged = [
+        ...sessionsRef.current,
+        ...parsed.sessions.filter((s) => !existingIds.has(s.id)),
+      ].sort((a, b) => b.startedAt - a.startedAt);
+
+      try {
+        await adapter.saveSessions(merged);
+        await adapter.saveSettings(parsed.settings);
+        sessionsRef.current = merged;
+        settingsRef.current = parsed.settings;
+        setSessions(merged);
+        setSettings(parsed.settings);
+        broadcastSync({ type: 'sessions-updated', sessions: merged });
+        broadcastSync({ type: 'settings-updated', settings: parsed.settings });
+        showToast({
+          message: `Restored ${parsed.sessions.length} sessions cleanly.`,
+        });
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Could not write restored backup locally.',
+        };
+      }
+    },
+    [adapter, broadcastSync, showToast]
   );
 
   const resetAllData = useCallback(async () => {
@@ -947,13 +1159,16 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
       setFocusNameInput('');
       setPhase('READY');
       setActiveView('focus');
+      broadcastSync({ type: 'active-updated', snapshot: null });
+      broadcastSync({ type: 'sessions-updated', sessions: [] });
+      broadcastSync({ type: 'settings-updated', settings: DEFAULT_SETTINGS });
       showToast({ message: 'All local data has been cleared.' });
     } catch (err) {
       setStorageError(
         err instanceof Error ? err.message : 'Unable to clear local data.'
       );
     }
-  }, [adapter, showToast, syncDeactivateCompanion]);
+  }, [adapter, broadcastSync, showToast, syncDeactivateCompanion]);
 
   // Global keyboard shortcuts: Space, Esc, R, N
   useEffect(() => {
@@ -1087,6 +1302,8 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
     deleteSessionRecord,
     updateSettings,
     setAmbientQuick,
+    getBackupJson,
+    restoreBackupJson,
     resetAllData,
   };
 }

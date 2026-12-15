@@ -59,11 +59,11 @@ export function generateChromiumExtensionManifest(): string {
     {
       manifest_version: 3,
       name: 'FOCUS Distraction Shield',
-      version: '1.0.0',
+      version: '1.2.0',
       description:
-        'Blocks distracting websites strictly while a FOCUS session is active via the local FOCUS companion bridge.',
+        'Blocks distracting websites strictly while a running FOCUS session is active via the local FOCUS companion bridge.',
       permissions: ['declarativeNetRequest', 'alarms'],
-      host_permissions: ['http://127.0.0.1:47291/*'],
+      host_permissions: ['http://127.0.0.1:47291/*', 'http://localhost:47291/*'],
       background: {
         service_worker: 'background.js',
       },
@@ -86,8 +86,9 @@ async function syncBlockingRules() {
     const res = await fetch(BRIDGE_URL);
     if (res.ok) {
       const state = await res.json();
-      if (state.active && (!state.targetEndAt || Date.now() < state.targetEndAt)) {
-        domainsToBlock = Array.isArray(state.domains) && state.domains.length
+      const notExpired = !state.targetEndAt || Date.now() < state.targetEndAt;
+      if (state.active && !state.paused && notExpired) {
+        domainsToBlock = Array.isArray(state.domains)
           ? state.domains
           : FALLBACK_DOMAINS;
       }
@@ -112,14 +113,24 @@ async function syncBlockingRules() {
     removeRuleIds,
     addRules
   });
+
+  if (chrome.action && chrome.action.setBadgeText) {
+    await chrome.action.setBadgeText({
+      text: addRules.length > 0 ? 'ON' : ''
+    });
+    if (addRules.length > 0 && chrome.action.setBadgeBackgroundColor) {
+      await chrome.action.setBadgeBackgroundColor({ color: '#F5C542' });
+    }
+  }
 }
 
 chrome.alarms.create('focus-shield-sync', { periodInMinutes: 0.25 });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === 'focus-shield-sync') syncBlockingRules();
+  if (alarm.name === 'focus-shield-sync') void syncBlockingRules();
 });
-chrome.runtime.onInstalled.addListener(() => syncBlockingRules());
-syncBlockingRules();
+chrome.runtime.onInstalled.addListener(() => void syncBlockingRules());
+chrome.runtime.onStartup.addListener(() => void syncBlockingRules());
+void syncBlockingRules();
 `;
 }
 

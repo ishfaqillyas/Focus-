@@ -4,6 +4,7 @@ import {
   FocusSession,
   PersistedWorkspaceData,
   Settings,
+  WorkspaceBackupPayload,
 } from '../types/focus';
 
 export const DEFAULT_BLOCKED_DOMAINS = [
@@ -115,7 +116,7 @@ export const STORAGE_KEYS = {
   SETTINGS: 'focus_app_settings_v1',
 } as const;
 
-const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 function isValidNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -185,11 +186,15 @@ export function sanitizeActiveSnapshot(raw: unknown): ActiveSessionSnapshot | nu
     !isValidNumber(item.plannedDurationMs) ||
     !isValidNumber(item.startedAt) ||
     !isValidNumber(item.targetEndAt) ||
-    (item.pausedAt !== null && !isValidNumber(item.pausedAt)) ||
-    !isValidNumber(item.accumulatedPausedMs)
+    (item.pausedAt !== null && item.pausedAt !== undefined && !isValidNumber(item.pausedAt)) ||
+    (item.accumulatedPausedMs !== undefined && !isValidNumber(item.accumulatedPausedMs))
   ) {
     return null;
   }
+
+  const pausedAt = item.pausedAt === undefined ? null : (item.pausedAt as number | null);
+  const status =
+    item.status === 'paused' || pausedAt !== null ? 'paused' : 'running';
 
   const blockedDomains = Array.isArray(item.blockedDomains)
     ? item.blockedDomains.filter((d): d is string => typeof d === 'string')
@@ -201,14 +206,19 @@ export function sanitizeActiveSnapshot(raw: unknown): ActiveSessionSnapshot | nu
   return {
     id: item.id,
     mode: item.mode,
+    status,
     focusName:
       item.focusName.trim() ||
       (item.mode === 'break' ? 'Rest & Reset' : 'Deep Work'),
     plannedDurationMs: Math.max(60_000, item.plannedDurationMs),
     startedAt: item.startedAt,
     targetEndAt: item.targetEndAt,
-    pausedAt: item.pausedAt,
-    accumulatedPausedMs: Math.max(0, item.accumulatedPausedMs),
+    pausedAt,
+    accumulatedPausedMs: isValidNumber(item.accumulatedPausedMs)
+      ? Math.max(0, item.accumulatedPausedMs)
+      : 0,
+    updatedAt: isValidNumber(item.updatedAt) ? item.updatedAt : item.startedAt,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     shieldActive: Boolean(item.shieldActive),
     blockedDomains,
     blockedAppNames,
@@ -348,6 +358,121 @@ export function sanitizeSettings(raw: unknown): Settings {
   };
 }
 
+/**
+ * Pure migration pipeline converting v1/v2 stored payloads safely to v3
+ * without losing user sessions, reflections, custom apps, or domains.
+ */
+export function migrateWorkspacePayload(params: {
+  storedVersion: number;
+  rawSessions: unknown;
+  rawActive: unknown;
+  rawSettings: unknown;
+}): {
+  version: number;
+  migratedFromVersion?: number;
+  sessions: FocusSession[];
+  activeSession: ActiveSessionSnapshot | null;
+  settings: Settings;
+  recoveredFromCorruption: boolean;
+} {
+  let recoveredFromCorruption = false;
+
+  let sessions: FocusSession[] = [];
+  if (params.rawSessions !== undefined && params.rawSessions !== null) {
+    if (Array.isArray(params.rawSessions)) {
+      const seenIds = new Set<string>();
+      sessions = params.rawSessions
+        .map(sanitizeSession)
+        .filter((s): s is FocusSession => {
+          if (!s || seenIds.has(s.id)) return false;
+          seenIds.add(s.id);
+          return true;
+        })
+        .sort((a, b) => b.startedAt - a.startedAt);
+    } else {
+      recoveredFromCorruption = true;
+    }
+  }
+
+  let activeSession: ActiveSessionSnapshot | null = null;
+  if (params.rawActive !== undefined && params.rawActive !== null) {
+    activeSession = sanitizeActiveSnapshot(params.rawActive);
+    if (!activeSession) {
+      recoveredFromCorruption = true;
+    }
+  }
+
+  let settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    blockedDomains: [...DEFAULT_BLOCKED_DOMAINS],
+    blockedApps: DEFAULT_BLOCKED_APPS.map((a) => ({ ...a })),
+  };
+  if (params.rawSettings !== undefined && params.rawSettings !== null) {
+    if (typeof params.rawSettings === 'object' && !Array.isArray(params.rawSettings)) {
+      settings = sanitizeSettings(params.rawSettings);
+      // Migrate v1 settings that lacked blockedApps cleanly without overwriting user domains
+      if (params.storedVersion < 2 && settings.blockedApps.length === 0) {
+        settings.blockedApps = DEFAULT_BLOCKED_APPS.map((a) => ({ ...a }));
+      }
+    } else {
+      recoveredFromCorruption = true;
+    }
+  }
+
+  const migratedFromVersion =
+    params.storedVersion > 0 && params.storedVersion < CURRENT_SCHEMA_VERSION
+      ? params.storedVersion
+      : undefined;
+
+  return {
+    version: CURRENT_SCHEMA_VERSION,
+    migratedFromVersion,
+    sessions,
+    activeSession,
+    settings,
+    recoveredFromCorruption,
+  };
+}
+
+export function exportWorkspaceBackup(
+  sessions: FocusSession[],
+  settings: Settings
+): string {
+  const payload: WorkspaceBackupPayload = {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    exportedAt: new Date().toISOString(),
+    sessions,
+    settings,
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function parseWorkspaceBackup(rawJson: string): {
+  sessions: FocusSession[];
+  settings: Settings;
+} | null {
+  try {
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null;
+    }
+    if (!Array.isArray(parsed.sessions)) return null;
+    const migrated = migrateWorkspacePayload({
+      storedVersion:
+        typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 1,
+      rawSessions: parsed.sessions,
+      rawActive: null,
+      rawSettings: parsed.settings ?? null,
+    });
+    return {
+      sessions: migrated.sessions,
+      settings: migrated.settings,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export class LocalStorageAdapter implements StorageAdapter {
   private memoryFallback = new Map<string, string>();
 
@@ -393,62 +518,75 @@ export class LocalStorageAdapter implements StorageAdapter {
   }
 
   async loadAll(): Promise<PersistedWorkspaceData> {
-    let recoveredFromCorruption = false;
+    let parseError = false;
     const storageAvailable = this.isStorageWritable();
 
-    let sessions: FocusSession[] = [];
-    const rawSessions = this.safeGet(STORAGE_KEYS.SESSIONS);
-    if (rawSessions) {
+    const rawVersionStr = this.safeGet(STORAGE_KEYS.VERSION);
+    const parsedVersion = rawVersionStr ? Number.parseInt(rawVersionStr, 10) : 1;
+    const storedVersion = Number.isFinite(parsedVersion) ? parsedVersion : 1;
+
+    let rawSessions: unknown = null;
+    const rawSessionsStr = this.safeGet(STORAGE_KEYS.SESSIONS);
+    if (rawSessionsStr) {
       try {
-        const parsed = JSON.parse(rawSessions);
-        if (Array.isArray(parsed)) {
-          const seenIds = new Set<string>();
-          sessions = parsed
-            .map(sanitizeSession)
-            .filter((s): s is FocusSession => {
-              if (!s || seenIds.has(s.id)) return false;
-              seenIds.add(s.id);
-              return true;
-            })
-            .sort((a, b) => b.startedAt - a.startedAt);
-        } else {
-          recoveredFromCorruption = true;
-        }
+        rawSessions = JSON.parse(rawSessionsStr);
       } catch {
-        recoveredFromCorruption = true;
+        parseError = true;
       }
     }
 
-    let activeSession: ActiveSessionSnapshot | null = null;
-    const rawActive = this.safeGet(STORAGE_KEYS.ACTIVE);
-    if (rawActive) {
+    let rawActive: unknown = null;
+    const rawActiveStr = this.safeGet(STORAGE_KEYS.ACTIVE);
+    if (rawActiveStr) {
       try {
-        const parsed = JSON.parse(rawActive);
-        activeSession = sanitizeActiveSnapshot(parsed);
-        if (!activeSession) {
-          this.safeRemove(STORAGE_KEYS.ACTIVE);
-        }
+        rawActive = JSON.parse(rawActiveStr);
       } catch {
-        recoveredFromCorruption = true;
+        parseError = true;
         this.safeRemove(STORAGE_KEYS.ACTIVE);
       }
     }
 
-    let settings: Settings = {
-      ...DEFAULT_SETTINGS,
-      blockedDomains: [...DEFAULT_BLOCKED_DOMAINS],
-      blockedApps: DEFAULT_BLOCKED_APPS.map((a) => ({ ...a })),
-    };
-    const rawSettings = this.safeGet(STORAGE_KEYS.SETTINGS);
-    if (rawSettings) {
+    let rawSettings: unknown = null;
+    const rawSettingsStr = this.safeGet(STORAGE_KEYS.SETTINGS);
+    if (rawSettingsStr) {
       try {
-        settings = sanitizeSettings(JSON.parse(rawSettings));
+        rawSettings = JSON.parse(rawSettingsStr);
       } catch {
-        recoveredFromCorruption = true;
+        parseError = true;
       }
     }
 
-    if (storageAvailable) {
+    const migrated = migrateWorkspacePayload({
+      storedVersion,
+      rawSessions,
+      rawActive,
+      rawSettings,
+    });
+
+    if (rawActiveStr && !migrated.activeSession) {
+      this.safeRemove(STORAGE_KEYS.ACTIVE);
+    }
+
+    if (storageAvailable && storedVersion < CURRENT_SCHEMA_VERSION) {
+      try {
+        if (migrated.activeSession) {
+          window.localStorage.setItem(
+            STORAGE_KEYS.ACTIVE,
+            JSON.stringify(migrated.activeSession)
+          );
+        }
+        window.localStorage.setItem(
+          STORAGE_KEYS.SETTINGS,
+          JSON.stringify(migrated.settings)
+        );
+        window.localStorage.setItem(
+          STORAGE_KEYS.VERSION,
+          String(CURRENT_SCHEMA_VERSION)
+        );
+      } catch {
+        // Non-fatal
+      }
+    } else if (storageAvailable) {
       try {
         window.localStorage.setItem(
           STORAGE_KEYS.VERSION,
@@ -460,11 +598,12 @@ export class LocalStorageAdapter implements StorageAdapter {
     }
 
     return {
-      version: CURRENT_SCHEMA_VERSION,
-      sessions,
-      activeSession,
-      settings,
-      recoveredFromCorruption,
+      version: migrated.version,
+      migratedFromVersion: migrated.migratedFromVersion,
+      sessions: migrated.sessions,
+      activeSession: migrated.activeSession,
+      settings: migrated.settings,
+      recoveredFromCorruption: parseError || migrated.recoveredFromCorruption,
       storageUnavailable: !storageAvailable,
     };
   }

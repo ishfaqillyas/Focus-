@@ -46,13 +46,11 @@ class SoundEngine {
           lastOut = (lastOut + 0.02 * white) / 1.02;
           output[i] = lastOut * 2.6;
         } else if (flavor === 'soft-drift') {
-          // Pink-ish smoothed noise
           b0 = 0.99765 * b0 + white * 0.099046;
           b1 = 0.963 * b1 + white * 0.2965164;
           b2 = 0.57 * b2 + white * 1.0526913;
           output[i] = (b0 + b1 + b2 + white * 0.1848) * 0.09;
         } else {
-          // Gentle rainfall texture: modulated filtered noise
           const dropEnvelope = 0.75 + 0.25 * Math.sin((i / sampleRate) * 0.9 + ch);
           lastOut = (lastOut + 0.06 * white) / 1.06;
           output[i] = (white * 0.18 + lastOut * 1.4) * 0.35 * dropEnvelope;
@@ -60,6 +58,42 @@ class SoundEngine {
       }
     }
     return buffer;
+  }
+
+  private fadeAndReleaseNodes(
+    source: AudioBufferSourceNode | null,
+    filter: BiquadFilterNode | null,
+    gain: GainNode | null
+  ): void {
+    const ctx = this.ctx;
+    if (!source || !gain || !ctx) return;
+
+    try {
+      const now = ctx.currentTime;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
+      source.onended = () => {
+        try {
+          source.disconnect();
+          filter?.disconnect();
+          gain.disconnect();
+        } catch {
+          // Ignore teardown errors
+        }
+      };
+      source.stop(now + 0.24);
+    } catch {
+      try {
+        source.stop();
+        source.disconnect();
+        filter?.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore already-stopped node errors
+      }
+    }
   }
 
   startAmbient(type: AmbientSoundType, volume: number): void {
@@ -73,14 +107,25 @@ class SoundEngine {
 
     if (this.currentType === type && this.activeGain) {
       this.activeGain.gain.setTargetAtTime(
-        Math.max(0, Math.min(1, volume)) * 0.35,
+        Math.max(0.0001, Math.min(1, volume) * 0.35),
         ctx.currentTime,
         0.15
       );
       return;
     }
 
-    this.stopAmbient();
+    // Crossfade out previous ambient source smoothly without pops
+    if (this.activeSource) {
+      this.fadeAndReleaseNodes(
+        this.activeSource,
+        this.activeFilter,
+        this.activeGain
+      );
+      this.activeSource = null;
+      this.activeFilter = null;
+      this.activeGain = null;
+      this.currentType = 'none';
+    }
 
     const buffer = this.createNoiseBuffer(ctx, type);
     const source = ctx.createBufferSource();
@@ -104,7 +149,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.0001, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(
       Math.max(0.005, Math.min(1, volume) * 0.35),
-      ctx.currentTime + 0.6
+      ctx.currentTime + 0.55
     );
 
     source.connect(filter);
@@ -121,26 +166,19 @@ class SoundEngine {
   setVolume(volume: number): void {
     if (!this.ctx || !this.activeGain) return;
     this.activeGain.gain.setTargetAtTime(
-      Math.max(0, Math.min(1, volume)) * 0.35,
+      Math.max(0.0001, Math.min(1, volume) * 0.35),
       this.ctx.currentTime,
       0.1
     );
   }
 
   stopAmbient(): void {
-    try {
-      if (this.activeSource) {
-        this.activeSource.stop();
-        this.activeSource.disconnect();
-      }
-      if (this.activeFilter) {
-        this.activeFilter.disconnect();
-      }
-      if (this.activeGain) {
-        this.activeGain.disconnect();
-      }
-    } catch {
-      // Ignore cleanup errors on already-stopped nodes
+    if (this.activeSource) {
+      this.fadeAndReleaseNodes(
+        this.activeSource,
+        this.activeFilter,
+        this.activeGain
+      );
     }
     this.activeSource = null;
     this.activeFilter = null;
@@ -168,6 +206,15 @@ class SoundEngine {
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch {
+          // Ignore cleanup errors
+        }
+      };
 
       osc.start(now + idx * 0.14);
       osc.stop(now + idx * 0.14 + 1.9);

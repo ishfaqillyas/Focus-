@@ -25,8 +25,8 @@ export default defineConfig(() => {
           short_name: 'FOCUS',
           description:
             'A calm, offline-first deep-work session timer with distraction shielding and minimal session insights.',
-          theme_color: '#090B10',
-          background_color: '#090B10',
+          theme_color: '#17191F',
+          background_color: '#17191F',
           display: 'standalone',
           orientation: 'portrait-primary',
           start_url: '/',
