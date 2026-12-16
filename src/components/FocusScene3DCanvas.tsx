@@ -16,9 +16,9 @@ export interface FocusScene3DCanvasProps {
 function isSoftwareWebGL(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
   try {
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    if (!ext) return false;
-    const renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
-    return /SwiftShader|llvmpipe|Softpipe|Software/i.test(renderer);
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const renderer = String(gl.getParameter(param) || '');
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(renderer);
   } catch {
     return false;
   }
@@ -77,10 +77,12 @@ export default function FocusScene3DCanvas({
         powerPreference: 'high-performance',
       });
 
-    if (!gl || isSoftwareWebGL(gl)) {
+    if (!gl) {
       onFallbackRequired();
       return;
     }
+
+    const isSoftwareGl = isSoftwareWebGL(gl);
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -88,17 +90,20 @@ export default function FocusScene3DCanvas({
         canvas,
         context: gl,
         alpha: true,
-        antialias: true,
+        antialias: !isSoftwareGl,
         powerPreference: 'high-performance',
       });
     } catch {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
       onFallbackRequired();
       return;
     }
 
     container.appendChild(canvas);
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
+    );
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -241,6 +246,7 @@ export default function FocusScene3DCanvas({
       ticksMesh.setMatrixAt(i, dummy.matrix);
     }
     ticksMesh.instanceMatrix.needsUpdate = true;
+    ticksMesh.computeBoundingSphere();
     dialAssembly.add(ticksMesh);
 
     // 7. 3D Time Progression Ring (Elapsed vs Remaining Shader Ring, r = 0.720..0.790, z = +0.012)
@@ -391,23 +397,80 @@ export default function FocusScene3DCanvas({
     let pointerY = 0;
     let isPointerActive = false;
 
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
     const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     let rafId = 0;
+    let pendingTimeoutId = 0;
     let lastTime = performance.now();
     let pulseClock = 0;
     let smoothedProgress = stateRef.current.progress;
     let disposed = false;
+    let lastTickCutoff = -2;
+    let lastTickBreak: boolean | null = null;
+    let lastTickMode: string | null = null;
+
+    const cancelScheduledFrames = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (pendingTimeoutId) {
+        window.clearTimeout(pendingTimeoutId);
+        pendingTimeoutId = 0;
+      }
+    };
+
+    const scheduleAfterSoftwareDraw = (cb: () => void) => {
+      if (disposed) return;
+      const webglCtx = renderer.getContext();
+      if (
+        typeof WebGL2RenderingContext !== 'undefined' &&
+        webglCtx instanceof WebGL2RenderingContext &&
+        typeof webglCtx.fenceSync === 'function'
+      ) {
+        const sync = webglCtx.fenceSync(webglCtx.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        webglCtx.flush();
+        const poll = () => {
+          pendingTimeoutId = 0;
+          if (disposed) {
+            if (sync) webglCtx.deleteSync(sync);
+            return;
+          }
+          const status = sync
+            ? webglCtx.getSyncParameter(sync, webglCtx.SYNC_STATUS)
+            : webglCtx.ALREADY_SIGNALED;
+          if (status === webglCtx.UNSIGNALED) {
+            pendingTimeoutId = window.setTimeout(poll, 5);
+          } else {
+            if (sync) webglCtx.deleteSync(sync);
+            pendingTimeoutId = window.setTimeout(cb, 80);
+          }
+        };
+        pendingTimeoutId = window.setTimeout(poll, 5);
+      } else {
+        pendingTimeoutId = window.setTimeout(cb, 80);
+      }
+    };
 
     const renderFrame = (now: number) => {
+      rafId = 0;
       if (disposed) return;
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
 
       const s = stateRef.current;
       const reduceMotion = reducedMotionQuery.matches;
 
-      // Sync progress directly to real timer state (never independent!)
-      if (reduceMotion || s.isPaused || s.mode === 'hub') {
+      // Sync progress directly to real timer state (snap immediately on reset/restart)
+      if (
+        reduceMotion ||
+        s.isPaused ||
+        s.mode === 'hub' ||
+        s.progress < smoothedProgress - 0.1
+      ) {
         smoothedProgress = s.progress;
       } else {
         smoothedProgress += (s.progress - smoothedProgress) * Math.min(1, dt * 12);
@@ -439,22 +502,34 @@ export default function FocusScene3DCanvas({
           ? 0.65
           : 0.72 + 0.25 * uPulse.value;
 
-      // Update 60 precision minute / 5-minute marker colors based on real progress
-      const elapsedTickCutoff = Math.floor(smoothedProgress * 60);
-      for (let i = 0; i < 60; i += 1) {
-        const isMajor = i % 5 === 0;
-        const isElapsed = s.mode === 'chronometer' && i <= elapsedTickCutoff && smoothedProgress > 0;
-        if (isElapsed) {
-          ticksMesh.setColorAt(
-            i,
-            isMajor ? (s.isBreak ? cBreakElapsed : cMajorElapsed) : cMinorElapsed
-          );
-        } else {
-          ticksMesh.setColorAt(i, isMajor ? cMajorRemain : cMinorRemain);
+      // Update 60 precision minute / 5-minute marker colors only when cutoff or mode changes
+      const elapsedTickCutoff =
+        s.mode === 'chronometer' && smoothedProgress > 0
+          ? Math.floor(smoothedProgress * 60)
+          : -1;
+      if (
+        elapsedTickCutoff !== lastTickCutoff ||
+        s.isBreak !== lastTickBreak ||
+        s.mode !== lastTickMode
+      ) {
+        lastTickCutoff = elapsedTickCutoff;
+        lastTickBreak = s.isBreak;
+        lastTickMode = s.mode;
+        for (let i = 0; i < 60; i += 1) {
+          const isMajor = i % 5 === 0;
+          const isElapsed = elapsedTickCutoff >= 0 && i <= elapsedTickCutoff;
+          if (isElapsed) {
+            ticksMesh.setColorAt(
+              i,
+              isMajor ? (s.isBreak ? cBreakElapsed : cMajorElapsed) : cMinorElapsed
+            );
+          } else {
+            ticksMesh.setColorAt(i, isMajor ? cMajorRemain : cMinorRemain);
+          }
         }
-      }
-      if (ticksMesh.instanceColor) {
-        ticksMesh.instanceColor.needsUpdate = true;
+        if (ticksMesh.instanceColor) {
+          ticksMesh.instanceColor.needsUpdate = true;
+        }
       }
 
       // Shield perimeter cyan hairline reacts cleanly to shieldActive
@@ -483,14 +558,20 @@ export default function FocusScene3DCanvas({
         ((s.isRunning && !s.isPaused) || !tiltSettled || isPointerActive);
 
       if (needsContinuousFrames) {
-        rafId = window.requestAnimationFrame(renderFrame);
-      } else {
-        rafId = 0;
+        if (isSoftwareGl) {
+          scheduleAfterSoftwareDraw(() => {
+            if (!disposed && !rafId) {
+              rafId = window.requestAnimationFrame(renderFrame);
+            }
+          });
+        } else {
+          rafId = window.requestAnimationFrame(renderFrame);
+        }
       }
     };
 
     const scheduleRender = () => {
-      if (disposed || rafId) return;
+      if (disposed || rafId || pendingTimeoutId) return;
       if (document.visibilityState === 'visible') {
         lastTime = performance.now();
         rafId = window.requestAnimationFrame(renderFrame);
@@ -498,6 +579,7 @@ export default function FocusScene3DCanvas({
     };
 
     const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
       const rect = container.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       isPointerActive = true;
@@ -513,22 +595,19 @@ export default function FocusScene3DCanvas({
     };
     container.addEventListener('pointermove', handlePointerMove, { passive: true });
     container.addEventListener('pointerleave', handlePointerLeave, { passive: true });
+    container.addEventListener('pointercancel', handlePointerLeave, { passive: true });
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         scheduleRender();
-      } else if (rafId) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
+      } else {
+        cancelScheduledFrames();
       }
     };
 
     const handleContextLost = (e: Event) => {
       e.preventDefault();
-      if (rafId) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
+      cancelScheduledFrames();
       onFallbackRequired();
     };
 
@@ -548,14 +627,18 @@ export default function FocusScene3DCanvas({
 
     return () => {
       disposed = true;
-      if (rafId) window.cancelAnimationFrame(rafId);
+      cancelScheduledFrames();
       resizeObserver.disconnect();
       container.removeEventListener('pointermove', handlePointerMove);
       container.removeEventListener('pointerleave', handlePointerLeave);
+      container.removeEventListener('pointercancel', handlePointerLeave);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       reducedMotionQuery.removeEventListener('change', handleReducedMotionChange);
+      delete (container as HTMLDivElement & { __focusKickRender?: () => void })
+        .__focusKickRender;
 
+      scene.environment = null;
       ticksMesh.dispose();
       for (const geo of disposableGeometries) geo.dispose();
       for (const mat of disposableMaterials) mat.dispose();

@@ -71,6 +71,18 @@ export function PWAInstallButton() {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
+  useEffect(() => {
+    if (!showIOSGuide) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setShowIOSGuide(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc, true);
+    return () => window.removeEventListener('keydown', handleEsc, true);
+  }, [showIOSGuide]);
+
   if (isInstalled) {
     return (
       <span className="text-xs font-medium text-[#0D6E8D] dark:text-[#69C8E8]">

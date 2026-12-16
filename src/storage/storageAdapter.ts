@@ -93,7 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shieldEnabledByDefault: false,
   blockedDomains: [...DEFAULT_BLOCKED_DOMAINS],
   blockedApps: DEFAULT_BLOCKED_APPS.map((a) => ({ ...a })),
-  companionBridgeEnabled: true,
+  companionBridgeEnabled: false,
   companionBridgeUrl: DEFAULT_COMPANION_URL,
 };
 

@@ -1,16 +1,49 @@
-import { useMemo } from 'react';
+import { Suspense, lazy, useMemo } from 'react';
 import { X } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
-import { CompleteView } from './components/CompleteView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { FocusModeView } from './components/FocusModeView';
-import { HistoryView } from './components/HistoryView';
 import { OfflineIndicator } from './components/PWAControls';
 import { ReadyView } from './components/ReadyView';
-import { SettingsView } from './components/SettingsView';
-import { StatisticsView } from './components/StatisticsView';
 import { TopBar } from './components/TopBar';
 import { useFocusApp } from './hooks/useFocusApp';
+
+const FocusModeView = lazy(() =>
+  import('./components/FocusModeView').then((m) => ({
+    default: m.FocusModeView,
+  }))
+);
+const CompleteView = lazy(() =>
+  import('./components/CompleteView').then((m) => ({
+    default: m.CompleteView,
+  }))
+);
+const StatisticsView = lazy(() =>
+  import('./components/StatisticsView').then((m) => ({
+    default: m.StatisticsView,
+  }))
+);
+const HistoryView = lazy(() =>
+  import('./components/HistoryView').then((m) => ({
+    default: m.HistoryView,
+  }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({
+    default: m.SettingsView,
+  }))
+);
+
+function ViewLoadingFallback() {
+  return (
+    <section
+      aria-busy="true"
+      aria-label="Loading view"
+      className="flex flex-1 flex-col px-4 py-6 sm:px-8 sm:py-10"
+    >
+      <div className="glass-surface mx-auto my-auto h-[360px] w-full max-w-xl animate-pulse rounded-[28px]" />
+    </section>
+  );
+}
 
 export default function App() {
   const {
@@ -127,83 +160,85 @@ export default function App() {
                 : ''
             }`}
           >
-            {phase === 'FOCUSING' && activeSnapshot ? (
-              <FocusModeView
-                snapshot={activeSnapshot}
-                remainingMs={remainingMs}
-                enforcementLevel={enforcementLevel}
-                theme={settings.theme}
-                soundEnabled={settings.soundEnabled}
-                ambientSound={settings.ambientSound}
-                onToggleSound={() =>
-                  void updateSettings({ soundEnabled: !settings.soundEnabled })
-                }
-                onSelectAmbient={setAmbientQuick}
-                onTogglePause={() => void togglePauseResume()}
-                onRestart={() => void restartActiveSession()}
-                onStopSession={(discard) => void stopActiveSession(discard)}
-                showExitConfirm={showExitConfirm}
-                onSetShowExitConfirm={setShowExitConfirm}
-                showTabReturnBanner={showTabReturnBanner}
-                onDismissTabReturnBanner={dismissTabReturnBanner}
-              />
-            ) : phase === 'COMPLETE' && lastCompletedSession ? (
-              <CompleteView
-                key={lastCompletedSession.id}
-                session={lastCompletedSession}
-                breakDurationMinutes={settings.breakDurationMinutes}
-                onSaveReflection={(id, reflection) =>
-                  void updateSessionReflection(id, reflection)
-                }
-                onStartAnother={startAnotherFromComplete}
-                onStartBreak={() => void startBreakSession()}
-                onFinish={finishCompletionScreen}
-              />
-            ) : activeView === 'statistics' ? (
-              <StatisticsView
-                stats={statistics}
-                hasSessions={sessions.length > 0}
-                onGoToFocus={() => setActiveView('focus')}
-              />
-            ) : activeView === 'history' ? (
-              <HistoryView
-                sessions={sessions}
-                onDeleteSession={(id) => void deleteSessionRecord(id)}
-                onGoToFocus={() => setActiveView('focus')}
-              />
-            ) : activeView === 'settings' ? (
-              <SettingsView
-                settings={settings}
-                platformKind={platformKind}
-                companionHealth={companionHealth}
-                isProbingCompanion={isProbingCompanion}
-                onRefreshCompanion={() => void refreshCompanionStatus()}
-                onUpdateSettings={(patch) => void updateSettings(patch)}
-                onGetBackupJson={getBackupJson}
-                onRestoreBackupJson={restoreBackupJson}
-                onResetAllData={() => void resetAllData()}
-              />
-            ) : (
-              <ReadyView
-                focusName={focusNameInput}
-                onFocusNameChange={setFocusNameInput}
-                durationMinutes={selectedDurationMinutes}
-                onDurationChange={setSelectedDurationMinutes}
-                shieldEnabled={shieldToggleForNext}
-                onToggleShield={setShieldToggleForNext}
-                blockedDomainsCount={settings.blockedDomains.length}
-                blockedAppsCount={enabledAppsCount}
-                companionConnected={Boolean(companionHealth?.ok)}
-                platformKind={platformKind}
-                theme={settings.theme}
-                soundEnabled={settings.soundEnabled}
-                ambientSound={settings.ambientSound}
-                onAmbientChange={setAmbientQuick}
-                recentFocusNames={recentFocusNames}
-                todayFocusedMinutes={todayFocusedMinutes}
-                onStartFocus={(mins) => void startFocusSession(undefined, mins)}
-              />
-            )}
+            <Suspense fallback={<ViewLoadingFallback />}>
+              {phase === 'FOCUSING' && activeSnapshot ? (
+                <FocusModeView
+                  snapshot={activeSnapshot}
+                  remainingMs={remainingMs}
+                  enforcementLevel={enforcementLevel}
+                  theme={settings.theme}
+                  soundEnabled={settings.soundEnabled}
+                  ambientSound={settings.ambientSound}
+                  onToggleSound={() =>
+                    void updateSettings({ soundEnabled: !settings.soundEnabled })
+                  }
+                  onSelectAmbient={setAmbientQuick}
+                  onTogglePause={() => void togglePauseResume()}
+                  onRestart={() => void restartActiveSession()}
+                  onStopSession={(discard) => void stopActiveSession(discard)}
+                  showExitConfirm={showExitConfirm}
+                  onSetShowExitConfirm={setShowExitConfirm}
+                  showTabReturnBanner={showTabReturnBanner}
+                  onDismissTabReturnBanner={dismissTabReturnBanner}
+                />
+              ) : phase === 'COMPLETE' && lastCompletedSession ? (
+                <CompleteView
+                  key={lastCompletedSession.id}
+                  session={lastCompletedSession}
+                  breakDurationMinutes={settings.breakDurationMinutes}
+                  onSaveReflection={(id, reflection) =>
+                    void updateSessionReflection(id, reflection)
+                  }
+                  onStartAnother={startAnotherFromComplete}
+                  onStartBreak={() => void startBreakSession()}
+                  onFinish={finishCompletionScreen}
+                />
+              ) : activeView === 'statistics' ? (
+                <StatisticsView
+                  stats={statistics}
+                  hasSessions={sessions.length > 0}
+                  onGoToFocus={() => setActiveView('focus')}
+                />
+              ) : activeView === 'history' ? (
+                <HistoryView
+                  sessions={sessions}
+                  onDeleteSession={(id) => void deleteSessionRecord(id)}
+                  onGoToFocus={() => setActiveView('focus')}
+                />
+              ) : activeView === 'settings' ? (
+                <SettingsView
+                  settings={settings}
+                  platformKind={platformKind}
+                  companionHealth={companionHealth}
+                  isProbingCompanion={isProbingCompanion}
+                  onRefreshCompanion={() => void refreshCompanionStatus(true)}
+                  onUpdateSettings={(patch) => void updateSettings(patch)}
+                  onGetBackupJson={getBackupJson}
+                  onRestoreBackupJson={restoreBackupJson}
+                  onResetAllData={() => void resetAllData()}
+                />
+              ) : (
+                <ReadyView
+                  focusName={focusNameInput}
+                  onFocusNameChange={setFocusNameInput}
+                  durationMinutes={selectedDurationMinutes}
+                  onDurationChange={setSelectedDurationMinutes}
+                  shieldEnabled={shieldToggleForNext}
+                  onToggleShield={setShieldToggleForNext}
+                  blockedDomainsCount={settings.blockedDomains.length}
+                  blockedAppsCount={enabledAppsCount}
+                  companionConnected={Boolean(companionHealth?.ok)}
+                  platformKind={platformKind}
+                  theme={settings.theme}
+                  soundEnabled={settings.soundEnabled}
+                  ambientSound={settings.ambientSound}
+                  onAmbientChange={setAmbientQuick}
+                  recentFocusNames={recentFocusNames}
+                  todayFocusedMinutes={todayFocusedMinutes}
+                  onStartFocus={(mins) => void startFocusSession(undefined, mins)}
+                />
+              )}
+            </Suspense>
           </main>
 
           {/* Toast Notice positioned clear of floating mobile dock & Home Indicator */}

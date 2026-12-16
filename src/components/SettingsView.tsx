@@ -20,13 +20,6 @@ import {
   ThemeMode,
 } from '../types/focus';
 import {
-  ANDROID_COMPANION_STARTER_SOURCE,
-  ANDROID_MANIFEST_SOURCE,
-  DESKTOP_COMPANION_SOURCE,
-  IOS_LIVE_ACTIVITY_BUNDLE_SOURCE,
-  IOS_SCREENTIME_STARTER_SOURCE,
-} from '../utils/companionStarters';
-import {
   downloadTextFile,
   generateChromiumExtensionBackground,
   generateChromiumExtensionManifest,
@@ -169,6 +162,20 @@ export function SettingsView({
     } catch {
       downloadTextFile('focus-hosts.txt', content, 'text/plain');
     }
+  };
+
+  const handleDownloadCompanionStarter = async (
+    filename: string,
+    exportKey:
+      | 'DESKTOP_COMPANION_SOURCE'
+      | 'IOS_LIVE_ACTIVITY_BUNDLE_SOURCE'
+      | 'IOS_SCREENTIME_STARTER_SOURCE'
+      | 'ANDROID_COMPANION_STARTER_SOURCE'
+      | 'ANDROID_MANIFEST_SOURCE',
+    mimeType: string
+  ) => {
+    const starters = await import('../utils/companionStarters');
+    downloadTextFile(filename, starters[exportKey], mimeType);
   };
 
   const handleImportBackupFile = async (
@@ -786,9 +793,9 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() =>
-                      downloadTextFile(
+                      void handleDownloadCompanionStarter(
                         'focus-companion.mjs',
-                        DESKTOP_COMPANION_SOURCE,
+                        'DESKTOP_COMPANION_SOURCE',
                         'text/javascript'
                       )
                     }
@@ -862,9 +869,9 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() =>
-                      downloadTextFile(
+                      void handleDownloadCompanionStarter(
                         'FocusLiveActivityBundle.swift',
-                        IOS_LIVE_ACTIVITY_BUNDLE_SOURCE,
+                        'IOS_LIVE_ACTIVITY_BUNDLE_SOURCE',
                         'text/plain'
                       )
                     }
@@ -876,9 +883,9 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() =>
-                      downloadTextFile(
+                      void handleDownloadCompanionStarter(
                         'FocusScreenTimeShield.swift',
-                        IOS_SCREENTIME_STARTER_SOURCE,
+                        'IOS_SCREENTIME_STARTER_SOURCE',
                         'text/plain'
                       )
                     }
@@ -890,9 +897,9 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() =>
-                      downloadTextFile(
+                      void handleDownloadCompanionStarter(
                         'FocusAndroidCompanion.kt',
-                        ANDROID_COMPANION_STARTER_SOURCE,
+                        'ANDROID_COMPANION_STARTER_SOURCE',
                         'text/plain'
                       )
                     }
@@ -904,9 +911,9 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() =>
-                      downloadTextFile(
+                      void handleDownloadCompanionStarter(
                         'AndroidManifest.xml',
-                        ANDROID_MANIFEST_SOURCE,
+                        'ANDROID_MANIFEST_SOURCE',
                         'application/xml'
                       )
                     }

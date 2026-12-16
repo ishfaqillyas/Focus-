@@ -96,6 +96,7 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
   const [toast, setToast] = useState<ToastNotice | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
+  const toastSeqRef = useRef<number>(0);
   const activeSnapshotRef = useRef<ActiveSessionSnapshot | null>(null);
   activeSnapshotRef.current = activeSnapshot;
 
@@ -125,9 +126,11 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
       if (toastTimerRef.current) {
         window.clearTimeout(toastTimerRef.current);
       }
-      const id = String(Date.now());
+      toastSeqRef.current += 1;
+      const id = `${Date.now()}_${toastSeqRef.current}`;
       setToast({ ...notice, id });
       toastTimerRef.current = window.setTimeout(() => {
+        toastTimerRef.current = null;
         setToast((prev) => (prev?.id === id ? null : prev));
       }, durationMs);
     },
@@ -137,14 +140,24 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
   const dismissToast = useCallback(() => {
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
     }
     setToast(null);
   }, []);
 
-  const refreshCompanionStatus = useCallback(async () => {
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const refreshCompanionStatus = useCallback(async (forceProbe = false) => {
     const currentSettings = settingsRef.current;
     if (
-      !currentSettings.companionBridgeEnabled ||
+      (!forceProbe && !currentSettings.companionBridgeEnabled) ||
       platformKind !== 'desktop'
     ) {
       setCompanionHealth(null);
@@ -157,11 +170,20 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
       );
       companionWasConnectedRef.current = Boolean(result?.ok);
       setCompanionHealth(result);
+      if (result?.ok && !currentSettings.companionBridgeEnabled) {
+        const nextSettings: Settings = {
+          ...currentSettings,
+          companionBridgeEnabled: true,
+        };
+        settingsRef.current = nextSettings;
+        setSettings(nextSettings);
+        void adapter.saveSettings(nextSettings).catch(() => {});
+      }
       return result;
     } finally {
       setIsProbingCompanion(false);
     }
-  }, [platformKind]);
+  }, [adapter, platformKind]);
 
   // Sync theme class & theme-color meta tag using Deep Graphite / Light Porcelain
   useEffect(() => {
@@ -660,7 +682,10 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
     };
 
     syncTick();
-    const intervalId = window.setInterval(syncTick, 250);
+    const intervalId =
+      activeSnapshot.pausedAt === null
+        ? window.setInterval(syncTick, 250)
+        : null;
 
     const handleVisibilityOrFocus = () => {
       const snap = activeSnapshotRef.current;
@@ -706,7 +731,9 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
     window.addEventListener('pagehide', handlePageHide);
 
     return () => {
-      window.clearInterval(intervalId);
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+      }
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.removeEventListener('focus', syncTick);
       window.removeEventListener('pageshow', syncTick);
@@ -875,20 +902,21 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
       monotonicNowRef.current = now;
     }
 
+    activeSnapshotRef.current = updated;
+    setActiveSnapshot(updated);
+    setRemainingMs(computeRemainingMs(updated, now, monotonicNowRef.current));
+
+    if (updated.shieldActive) {
+      if (updated.pausedAt !== null) {
+        void syncPauseCompanion();
+      } else {
+        void syncResumeCompanion(updated);
+      }
+    }
+
     try {
       await adapter.saveActiveSession(updated);
-      activeSnapshotRef.current = updated;
-      setActiveSnapshot(updated);
-      setRemainingMs(computeRemainingMs(updated, now, monotonicNowRef.current));
       broadcastSync({ type: 'active-updated', snapshot: updated });
-
-      if (updated.shieldActive) {
-        if (updated.pausedAt !== null) {
-          void syncPauseCompanion();
-        } else {
-          void syncResumeCompanion(updated);
-        }
-      }
     } catch (err) {
       setStorageError(
         err instanceof Error ? err.message : 'Unable to save timer state.'
@@ -904,18 +932,19 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
     monotonicNowRef.current = now;
     const restarted = restartSnapshot(snap, now);
 
+    activeSnapshotRef.current = restarted;
+    setActiveSnapshot(restarted);
+    setRemainingMs(restarted.plannedDurationMs);
+    setShowExitConfirm(false);
+    setShowTabReturnBanner(false);
+    if (restarted.shieldActive) {
+      void syncActivateCompanion(restarted);
+    }
+    showToast({ message: 'Session restarted.' }, 2500);
+
     try {
       await adapter.saveActiveSession(restarted);
-      activeSnapshotRef.current = restarted;
-      setActiveSnapshot(restarted);
-      setRemainingMs(restarted.plannedDurationMs);
-      setShowExitConfirm(false);
-      setShowTabReturnBanner(false);
       broadcastSync({ type: 'active-updated', snapshot: restarted });
-      if (restarted.shieldActive) {
-        void syncActivateCompanion(restarted);
-      }
-      showToast({ message: 'Session restarted.' }, 2500);
     } catch (err) {
       setStorageError(
         err instanceof Error ? err.message : 'Unable to restart session.'
@@ -969,16 +998,17 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
         s.id === sessionId ? { ...s, reflection: nextReflection } : s
       );
 
+      sessionsRef.current = nextSessions;
+      setSessions(nextSessions);
+      setLastCompletedSession((prev) =>
+        prev && prev.id === sessionId
+          ? { ...prev, reflection: nextReflection }
+          : prev
+      );
+
       try {
         await adapter.saveSessions(nextSessions);
-        sessionsRef.current = nextSessions;
-        setSessions(nextSessions);
         broadcastSync({ type: 'sessions-updated', sessions: nextSessions });
-        setLastCompletedSession((prev) =>
-          prev && prev.id === sessionId
-            ? { ...prev, reflection: nextReflection }
-            : prev
-        );
       } catch (err) {
         setStorageError(
           err instanceof Error
@@ -1016,44 +1046,44 @@ export function useFocusApp(adapter: StorageAdapter = defaultStorageAdapter) {
       const deletedRecord = current[targetIndex];
       const next = current.filter((s) => s.id !== sessionId);
 
+      sessionsRef.current = next;
+      setSessions(next);
+      showToast({
+        message: `Removed "${deletedRecord.focusName}" from history.`,
+        actionLabel: 'Undo',
+        onAction: () => {
+          const latest = sessionsRef.current;
+          if (latest.some((item) => item.id === deletedRecord.id)) {
+            dismissToast();
+            return;
+          }
+          const restored = [...latest];
+          restored.splice(
+            Math.min(targetIndex, restored.length),
+            0,
+            deletedRecord
+          );
+          sessionsRef.current = restored;
+          setSessions(restored);
+          dismissToast();
+          void adapter
+            .saveSessions(restored)
+            .then(() => {
+              broadcastSync({ type: 'sessions-updated', sessions: restored });
+            })
+            .catch((err) => {
+              setStorageError(
+                err instanceof Error
+                  ? err.message
+                  : 'Unable to restore deleted session.'
+              );
+            });
+        },
+      });
+
       try {
         await adapter.saveSessions(next);
-        sessionsRef.current = next;
-        setSessions(next);
         broadcastSync({ type: 'sessions-updated', sessions: next });
-
-        showToast({
-          message: `Removed "${deletedRecord.focusName}" from history.`,
-          actionLabel: 'Undo',
-          onAction: () => {
-            const latest = sessionsRef.current;
-            if (latest.some((item) => item.id === deletedRecord.id)) {
-              dismissToast();
-              return;
-            }
-            const restored = [...latest];
-            restored.splice(
-              Math.min(targetIndex, restored.length),
-              0,
-              deletedRecord
-            );
-            void adapter
-              .saveSessions(restored)
-              .then(() => {
-                sessionsRef.current = restored;
-                setSessions(restored);
-                broadcastSync({ type: 'sessions-updated', sessions: restored });
-                dismissToast();
-              })
-              .catch((err) => {
-                setStorageError(
-                  err instanceof Error
-                    ? err.message
-                    : 'Unable to restore deleted session.'
-                );
-              });
-          },
-        });
       } catch (err) {
         setStorageError(
           err instanceof Error

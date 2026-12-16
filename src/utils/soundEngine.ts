@@ -7,6 +7,23 @@ class SoundEngine {
   private activeGain: GainNode | null = null;
   private currentType: AmbientSoundType = 'none';
 
+  private resumeListenerAttached = false;
+
+  private attachGestureResume(ctx: AudioContext): void {
+    if (this.resumeListenerAttached || typeof window === 'undefined') return;
+    this.resumeListenerAttached = true;
+    const unlock = () => {
+      this.resumeListenerAttached = false;
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { capture: true, once: true, passive: true });
+    window.addEventListener('keydown', unlock, { capture: true, once: true, passive: true });
+  }
+
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     const AudioCtx =
@@ -16,10 +33,23 @@ class SoundEngine {
     if (!AudioCtx) return null;
 
     if (!this.ctx) {
+      const userActivation = (
+        navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }
+      ).userActivation;
+      if (userActivation && !userActivation.hasBeenActive) {
+        return null;
+      }
       this.ctx = new AudioCtx();
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
+      const userActivation = (
+        navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }
+      ).userActivation;
+      if (!userActivation || userActivation.hasBeenActive) {
+        void this.ctx.resume().catch(() => {});
+      } else {
+        this.attachGestureResume(this.ctx);
+      }
     }
     return this.ctx;
   }
@@ -68,6 +98,18 @@ class SoundEngine {
     const ctx = this.ctx;
     if (!source || !gain || !ctx) return;
 
+    if (ctx.state !== 'running') {
+      try {
+        source.stop();
+        source.disconnect();
+        filter?.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore already-stopped node errors
+      }
+      return;
+    }
+
     try {
       const now = ctx.currentTime;
       gain.gain.cancelScheduledValues(now);
@@ -96,12 +138,37 @@ class SoundEngine {
     }
   }
 
+  private idleSuspendTimer: number | null = null;
+
+  private clearIdleSuspend(): void {
+    if (this.idleSuspendTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.idleSuspendTimer);
+      this.idleSuspendTimer = null;
+    }
+  }
+
+  private scheduleIdleSuspend(): void {
+    if (typeof window === 'undefined') return;
+    this.clearIdleSuspend();
+    this.idleSuspendTimer = window.setTimeout(() => {
+      this.idleSuspendTimer = null;
+      if (
+        this.ctx &&
+        this.ctx.state === 'running' &&
+        !this.activeSource
+      ) {
+        void this.ctx.suspend().catch(() => {});
+      }
+    }, 350);
+  }
+
   startAmbient(type: AmbientSoundType, volume: number): void {
     if (type === 'none') {
       this.stopAmbient();
       return;
     }
 
+    this.clearIdleSuspend();
     const ctx = this.ensureContext();
     if (!ctx) return;
 
@@ -179,6 +246,7 @@ class SoundEngine {
         this.activeFilter,
         this.activeGain
       );
+      this.scheduleIdleSuspend();
     }
     this.activeSource = null;
     this.activeFilter = null;
@@ -187,6 +255,7 @@ class SoundEngine {
   }
 
   playCompletionChime(volume: number): void {
+    this.clearIdleSuspend();
     const ctx = this.ensureContext();
     if (!ctx) return;
 
